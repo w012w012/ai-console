@@ -1,0 +1,718 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI 工作站控制台</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232563eb' stroke-width='2'%3E%3Crect x='4' y='4' width='16' height='16' rx='3'/%3E%3Crect x='9' y='9' width='6' height='6' rx='1'/%3E%3Cpath d='M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="toast-root" class="toast-root" aria-live="polite"></div>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="4" y="4" width="16" height="16" rx="3"/>
+            <rect x="9" y="9" width="6" height="6" rx="1"/>
+            <path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">AI 工作站控制台</div>
+          <div class="brand-sub">AI 算力 &amp; 模型调度台</div>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <div class="nav-group">AI 算力调度</div>
+        <button class="nav-item active" data-tab="overview">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          <span>调度总览</span>
+        </button>
+        <button class="nav-item" data-tab="strata">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>
+          <span>Strata 与接口</span>
+        </button>
+        <button class="nav-item" data-tab="assets">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+          <span>ComfyUI工作流与媒体</span>
+        </button>
+
+        <div class="nav-group">监控与审计</div>
+        <button class="nav-item" data-tab="monitor">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+          <span>性能监控</span>
+        </button>
+        <button class="nav-item" data-tab="logs">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <span>日志中心</span>
+        </button>
+
+        <div class="nav-group">系统资产</div>
+        <button class="nav-item" data-tab="inventory">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+          <span>模型与磁盘</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="foot-row">
+          <span class="badge-chip" id="turing-chip">turing-unlock 检查中</span>
+          <span class="badge-chip neutral" id="driver-chip">驱动 --</span>
+        </div>
+        <div class="foot-meta" id="host-meta">-- · 连接中</div>
+      </div>
+    </aside>
+
+    <div class="main-wrap">
+      <header class="topbar">
+        <div class="hw-pill" id="hw-summary">硬件信息加载中...</div>
+        <div class="topbar-right">
+          <span class="mini-badge warn hidden" id="readonly-badge">只读模式</span>
+          <span class="top-alert-chip hidden" id="top-alert-chip" title="点击查看告警详情">⚠ 0 项告警</span>
+          <span class="sse-dot" id="sse-dot" title="实时遥测连接状态"></span>
+          <div class="status-pill idle" id="top-status-pill">
+            <span class="dot"></span>
+            <span id="top-status-text">连接中...</span>
+          </div>
+        </div>
+      </header>
+
+      <div id="transition-banner" class="transition-banner hidden">
+        <div class="spinner"></div>
+        <span id="transition-text">正在切换服务...</span>
+      </div>
+      <div id="global-alert-bar" class="alert-bar hidden" role="alert"></div>
+
+      <main class="content">
+        <!-- TAB: OVERVIEW -->
+        <section id="tab-overview" class="tab-panel active">
+          <div id="overview-alert-box" class="alert-list"></div>
+          <div class="section-title">主机系统状态</div>
+          <div class="grid-4">
+            <div class="card stat-card">
+              <div class="stat-head">
+                <span>CPU 利用率</span>
+                <span class="muted" id="cpu-threads">12 线程 · --°C</span>
+              </div>
+              <div class="stat-val" id="cpu-pct">--%</div>
+              <div class="stat-foot" id="cpu-load">负载: -- / -- / --</div>
+            </div>
+
+            <div class="card stat-card">
+              <div class="stat-head">
+                <span>系统内存 (RAM)</span>
+                <span class="muted" id="ram-pct">--%</span>
+              </div>
+              <div class="stat-val" id="ram-used">-- / -- GiB</div>
+              <div class="bar-track"><div class="bar-fill blue" id="ram-bar"></div></div>
+              <div class="stat-foot" id="ram-avail">可用约 -- GiB</div>
+              <div class="stat-foot" id="swap-line">Swap: --</div>
+            </div>
+
+            <div class="card stat-card">
+              <div class="stat-head">
+                <span>系统磁盘 (NVMe /)</span>
+                <span class="muted" id="disk-pct">--% · --°C</span>
+              </div>
+              <div class="stat-val" id="disk-used">-- / -- GiB</div>
+              <div class="bar-track"><div class="bar-fill green" id="disk-bar"></div></div>
+              <div class="stat-foot" id="disk-free">剩余 -- GiB</div>
+            </div>
+
+            <div class="card stat-card">
+              <div class="stat-head">
+                <span>主机运行时间</span>
+                <span class="muted" id="host-user">--</span>
+              </div>
+              <div class="stat-val" id="uptime-val">--</div>
+              <div class="stat-foot" id="os-kernel">OS -- · kernel --</div>
+            </div>
+          </div>
+
+          <div class="section-title">显卡实时遥测</div>
+          <div class="card gpu-card">
+            <div class="gpu-head">
+              <div class="gpu-title-wrap">
+                <span class="gpu-title" id="gpu-title">GPU 0 · 检测中...</span>
+                <span class="mini-badge green" id="gpu-unlock-badge">FP16 已解锁 · 107.6 TF</span>
+                <span class="mini-badge neutral" id="gpu-pcie-badge">PCIe Gen-- ×16</span>
+                <span class="mini-badge neutral" id="gpu-clock-badge">SM -- MHz</span>
+              </div>
+              <span class="temp-pill" id="gpu-temp">--°C</span>
+            </div>
+
+            <div class="meter-row">
+              <div class="meter-label"><span>显存 (VRAM)</span><span id="gpu-vram-text">-- / -- MiB (--%)</span></div>
+              <div class="bar-track lg"><div class="bar-fill blue" id="gpu-vram-bar"></div></div>
+            </div>
+            <div class="meter-row">
+              <div class="meter-label"><span>功耗 (Power)</span><span id="gpu-pwr-text">-- / -- W (--%)</span></div>
+              <div class="bar-track lg"><div class="bar-fill green" id="gpu-pwr-bar"></div></div>
+            </div>
+            <div class="meter-row">
+              <div class="meter-label"><span>计算利用率 (Util)</span><span id="gpu-util-text">--%</span></div>
+              <div class="bar-track lg"><div class="bar-fill purple" id="gpu-util-bar"></div></div>
+            </div>
+          </div>
+
+          <div class="section-header-row">
+            <div class="section-title">模型与模式切换（互斥调度）</div>
+            <button id="btn-stop-all" class="btn-danger-outline" title="停止 Strata 与 ComfyUI 并释放全部显存">
+              <span class="stop-sq"></span> 全部停止
+            </button>
+          </div>
+          <div class="grid-2" id="mode-cards"></div>
+
+          <div class="section-header-row" id="comfy-header">
+            <div class="section-title">ComfyUI 队列与任务进度</div>
+            <button class="btn-ghost" id="btn-comfy-refresh">刷新任务</button>
+          </div>
+          <div class="card comfy-card" id="comfy-card">
+            <div class="comfy-progress-row">
+              <div class="comfy-progress-head">
+                <span id="comfy-current-status">队列空闲</span>
+                <span class="muted" id="comfy-queue-counts">运行 0 · 排队 0</span>
+              </div>
+              <div class="bar-track lg"><div class="bar-fill green" id="comfy-progress-bar" style="width:0%"></div></div>
+              <div class="muted" id="comfy-progress-detail">当前无执行中的任务</div>
+            </div>
+            <div class="comfy-actions">
+              <button class="btn-danger-outline" id="btn-comfy-interrupt">中断当前任务</button>
+              <button class="btn-danger-outline" id="btn-comfy-clear">清空队列</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" id="comfy-jobs-table"></table>
+            </div>
+          </div>
+
+          <div class="section-title">常用服务与管理网址</div>
+          <div class="grid-2">
+            <div class="card svc-card">
+              <div class="svc-head">
+                <span class="svc-dot" id="svc-dot-comfy"></span>
+                <span class="svc-name">ComfyUI 生图与视频 WebUI</span>
+              </div>
+              <div class="svc-url mono" id="url-comfy">http://localhost:8188/</div>
+              <div class="svc-sub">ComfyUI 图像与视频生成工作流 WebUI</div>
+              <div class="svc-actions">
+                <button class="btn-ghost flex1" data-copy-target="url-comfy">复制</button>
+                <button class="btn-ghost flex1" id="btn-goto-assets">ComfyUI工作流与媒体</button>
+                <a class="btn-primary flex1" id="open-comfy" href="http://localhost:8188/" target="_blank" rel="noopener">打开</a>
+              </div>
+            </div>
+
+            <div class="card svc-card">
+              <div class="svc-head">
+                <span class="svc-dot" id="svc-dot-qwen4"></span>
+                <span class="svc-name">Strata 对话与推理引擎</span>
+              </div>
+              <div class="svc-url mono" id="url-qwen4">http://localhost:8080/</div>
+              <div class="svc-sub">Strata Web UI &amp; OpenAI / Anthropic 兼容 API</div>
+              <div class="svc-actions">
+                <button class="btn-ghost flex1" data-copy-target="url-qwen4">复制</button>
+                <button class="btn-ghost flex1" id="btn-goto-strata">调优与接口</button>
+                <a class="btn-primary flex1" id="open-qwen4" href="http://localhost:8080/" target="_blank" rel="noopener">打开</a>
+              </div>
+            </div>
+          </div>
+
+          <div class="section-header-row">
+            <div class="section-title">自动化与通知</div>
+          </div>
+          <div class="card auto-card">
+            <div class="auto-row">
+              <label class="chk-label"><input type="checkbox" id="idle-auto-enabled" /> 空闲自动停机</label>
+              <label class="chk-label">空闲超过 <input id="idle-auto-minutes" class="input-ctl" type="number" min="1" max="1440" value="30" style="width:84px;"> 分钟且无推理/排队任务时停止全部 GPU 服务</label>
+              <button class="btn-primary" id="btn-idle-save">保存策略</button>
+              <span class="muted" id="idle-status">--</span>
+            </div>
+            <div class="auto-row">
+              <label class="chk-label"><input type="checkbox" id="notify-enabled" /> 浏览器桌面通知</label>
+              <span class="muted">切换完成/失败及 ComfyUI 长任务队列清空时提醒（需浏览器授权）</span>
+              <button class="btn-ghost" id="btn-notify-test">测试通知</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: STRATA & API -->
+        <section id="tab-strata" class="tab-panel">
+          <div class="section-header-row" id="strata-header">
+            <div class="section-title">Strata 运行调优与实时推理</div>
+            <button class="btn-ghost" id="btn-strata-refresh">刷新参数</button>
+          </div>
+          <div class="card strata-card" id="strata-card">
+            <div id="strata-live-banner" class="strata-live-banner">Qwen4 未运行</div>
+            <div class="strata-tune-layout">
+              <div class="strata-form-col">
+                <div class="inv-head">运行参数（保存后需重启 Strata 生效）</div>
+                <div id="strata-config-form" class="strata-form"></div>
+                <div class="strata-actions">
+                  <button class="btn-primary" id="btn-strata-save">保存配置</button>
+                  <button class="btn-primary" id="btn-strata-save-restart">保存并重启</button>
+                  <button class="btn-danger-outline" id="btn-strata-recommend" style="display:none;">一键设 vram_reserve_mib=576 并重启</button>
+                </div>
+                <div class="muted" id="strata-hint">加载参数中...</div>
+                <div class="inv-head" style="margin-top: 10px;">显存热卸载 / 加载</div>
+                <div class="strata-actions">
+                  <button class="btn-ghost" id="btn-strata-unload" title="卸载模型释放显存，服务进程保活">热卸载模型</button>
+                  <button class="btn-ghost" id="btn-strata-load" title="重新加载模型到显存">热加载模型</button>
+                </div>
+              </div>
+              <div class="strata-engine-box">
+                <div class="inv-head">引擎资源分布</div>
+                <div id="strata-engine-info" class="kv-grid"></div>
+              </div>
+            </div>
+            <div class="strata-subhead">实时推理任务</div>
+            <div id="strata-live-info" class="strata-live-info">--</div>
+            <div class="strata-subhead">近期推理明细（最近 15 次）</div>
+            <div class="table-wrap">
+              <table class="data-table" id="strata-recent-table"></table>
+            </div>
+          </div>
+
+          <div class="section-title">OpenAI 兼容接口</div>
+          <div class="card api-card">
+            <div class="api-grid">
+              <div class="api-box">
+                <div>
+                  <div class="api-label">API 地址 · Base URL</div>
+                  <div class="api-value mono" id="api-base-url">http://localhost:8080/v1</div>
+                </div>
+                <button class="btn-ghost" data-copy-target="api-base-url">复制</button>
+              </div>
+
+              <div class="api-box">
+                <div>
+                  <div class="api-label">当前模型 · Model ID</div>
+                  <div class="api-value mono" id="api-model-id">当前未运行对话模型</div>
+                </div>
+                <button class="btn-ghost" data-copy-target="api-model-id">复制</button>
+              </div>
+
+              <div class="api-box">
+                <div>
+                  <div class="api-label">访问鉴权 · API Key</div>
+                  <div class="api-value">局域网免密 / 按后端配置</div>
+                </div>
+                <span class="mini-badge neutral">局域网 / 本机</span>
+              </div>
+            </div>
+
+            <div class="api-footer">
+              <span class="muted" id="recent-infer-line">暂无近期推理记录</span>
+              <button class="link-btn" id="btn-goto-logs">查看日志与详情 →</button>
+            </div>
+
+            <div class="playground">
+              <div class="section-header-row" style="margin: 10px 0 6px;">
+                <div class="inv-head">快速测试台（流式测 TTFT / tok/s）</div>
+                <span class="muted" id="pg-model-hint">对话模型就绪后可用</span>
+              </div>
+              <div class="pg-row">
+                <textarea id="pg-prompt" class="input-ctl pg-prompt" rows="2" placeholder="输入测试 Prompt，例如：用一句话介绍自己">你好，请用一句话介绍你自己。</textarea>
+                <div class="pg-side">
+                  <label class="btn-ghost upload-btn">附带图片（多模态）<input type="file" id="pg-image-input" accept="image/*" hidden /></label>
+                  <span class="muted" id="pg-image-name">未选择图片</span>
+                  <label class="chk-label">max_tokens <input id="pg-max-tokens" class="input-ctl" type="number" min="1" max="4096" value="256" style="width:80px;"></label>
+                  <button class="btn-primary" id="btn-pg-run">发送测试</button>
+                </div>
+              </div>
+              <div id="pg-result" class="pg-result hidden">
+                <div class="pg-metrics" id="pg-metrics"></div>
+                <div class="pg-output" id="pg-output"></div>
+              </div>
+              <div class="snippet-tabs" id="snippet-tabs">
+                <button class="seg-btn active" data-snippet="curl">curl</button>
+                <button class="seg-btn" data-snippet="python">OpenAI Python SDK</button>
+                <button class="seg-btn" data-snippet="claude">Claude Code (Anthropic)</button>
+              </div>
+              <div class="snippet-box">
+                <pre id="snippet-code" class="snippet-code">--</pre>
+                <button class="btn-ghost" id="btn-copy-snippet">复制配置</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: MONITOR -->
+        <section id="tab-monitor" class="tab-panel">
+          <div class="section-header-row">
+            <div class="section-title" id="monitor-title">实时性能监控（最近 3 分钟 · 2 秒采样）</div>
+            <div class="monitor-controls">
+              <span class="muted" id="monitor-samples">0 个采样点</span>
+              <label class="chk-label" title="在 1 小时及以上聚合视图叠加区间峰值包络线"><input type="checkbox" id="monitor-show-peak" checked /> 峰值包络</label>
+              <div class="range-group" id="monitor-range-group" role="tablist">
+                <button class="seg-btn active" data-range="3m">3 分钟</button>
+                <button class="seg-btn" data-range="1h">1 小时</button>
+                <button class="seg-btn" data-range="6h">6 小时</button>
+                <button class="seg-btn" data-range="24h">24 小时</button>
+                <button class="seg-btn" data-range="7d">7 天</button>
+                <button class="seg-btn" data-range="30d">30 天</button>
+              </div>
+              <a class="btn-ghost" id="btn-mon-export-csv" href="/api/history/export?range=3m&amp;format=csv" download="ai-console-telemetry-3m.csv">导出 CSV</a>
+              <a class="btn-ghost" id="btn-mon-export-json" href="/api/history/export?range=3m&amp;format=json" download="ai-console-telemetry-3m.json">JSON</a>
+            </div>
+          </div>
+
+          <div class="card mon-meta-strip">
+            <div class="mon-meta-left">
+              <span class="mini-badge neutral" id="mon-tier-badge">实时环形缓存 · 2s/点</span>
+              <span class="muted" id="mon-range-summary">区间统计计算中...</span>
+            </div>
+            <div class="mon-meta-right">
+              <span class="muted mono" id="mon-storage-stats">留存库统计加载中...</span>
+            </div>
+          </div>
+
+          <div class="grid-4" style="margin-bottom: 14px;">
+            <div class="card stat-card" id="mon-card-gpu">
+              <div class="stat-head"><span>GPU 热力与频率</span><span class="muted" id="mon-gpu-pstate">P-State -- · 风扇 --</span></div>
+              <div class="stat-val" id="mon-gpu-thermal">--°C · -- W</div>
+              <div class="stat-foot" id="mon-gpu-clocks">SM -- MHz · Mem -- MHz · 限频: 无</div>
+            </div>
+            <div class="card stat-card" id="mon-card-vram">
+              <div class="stat-head"><span>显存真实余量</span><span class="muted" id="mon-vram-bw">显存带宽 --%</span></div>
+              <div class="stat-val" id="mon-vram-free">余 -- MiB</div>
+              <div class="stat-foot" id="mon-vram-detail">已用 -- / -- MiB (--%)</div>
+            </div>
+            <div class="card stat-card" id="mon-card-sys">
+              <div class="stat-head"><span>内存 / Swap 与 CPU</span><span class="muted" id="mon-sys-cpu-badges">CPU --% · IO等 --%</span></div>
+              <div class="stat-val" id="mon-sys-ram">-- / -- GiB</div>
+              <div class="stat-foot" id="mon-sys-foot">Swap -- · CPU --°C · 负载 --</div>
+            </div>
+            <div class="card stat-card" id="mon-card-io">
+              <div class="stat-head"><span>NVMe 与网卡吞吐</span><span class="muted" id="mon-io-disk-badge">NVMe --°C · Busy --%</span></div>
+              <div class="stat-val" id="mon-io-net">↓-- / ↑-- MB/s</div>
+              <div class="stat-foot" id="mon-io-foot">磁盘 -- / -- MB/s · -- IOPS</div>
+            </div>
+          </div>
+
+          <div class="card mon-strip-card">
+            <div class="mon-strip-row">
+              <span class="mon-strip-label">GPU 占用进程</span>
+              <div class="proc-chips" id="mon-gpu-procs"><span class="muted">检测中...</span></div>
+            </div>
+            <div class="mon-strip-row" id="mon-cpu-cores-row">
+              <span class="mon-strip-label">CPU 各核负载</span>
+              <div class="core-chips" id="mon-cpu-cores"><span class="muted">--</span></div>
+            </div>
+            <div class="mon-strip-row">
+              <span class="mon-strip-label">区间模式分布</span>
+              <div class="mode-timeline-wrap">
+                <div class="mode-timeline" id="mon-mode-timeline"></div>
+                <span class="muted" id="mon-mode-legend">--</span>
+              </div>
+            </div>
+          </div>
+
+          <details class="mon-group" open>
+            <summary class="mon-group-head">
+              <span>1. GPU 算力、显存与热力（4 项）</span>
+              <span class="muted" id="mon-grp-gpu-sum">--</span>
+            </summary>
+            <div class="grid-2">
+              <div class="card chart-card">
+                <div class="chart-head"><span>GPU 温度 (°C)</span><strong id="ch-temp-now">--</strong></div>
+                <svg id="chart-temp" class="spark-svg" viewBox="0 0 420 132"></svg>
+              </div>
+              <div class="card chart-card">
+                <div class="chart-head"><span>GPU 功耗 (W)</span><strong id="ch-pwr-now">--</strong></div>
+                <svg id="chart-pwr" class="spark-svg" viewBox="0 0 420 132"></svg>
+              </div>
+              <div class="card chart-card">
+                <div class="chart-head"><span>显存占用与驱动真实剩余 (MiB)</span><strong id="ch-vram-now">--</strong></div>
+                <svg id="chart-vram" class="spark-svg" viewBox="0 0 420 132"></svg>
+              </div>
+              <div class="card chart-card">
+                <div class="chart-head"><span>GPU 算力、显存带宽 &amp; 限频 (%)</span><strong id="ch-gpu-util-now">--</strong></div>
+                <svg id="chart-gpu-util" class="spark-svg" viewBox="0 0 420 132"></svg>
+              </div>
+            </div>
+          </details>
+
+          <details class="mon-group" open>
+            <summary class="mon-group-head">
+              <span>2. 主机 CPU、内存与系统温控（4 项）</span>
+              <span class="muted" id="mon-grp-sys-sum">--</span>
+            </summary>
+            <div class="grid-2">
+              <div class="card chart-card">
+                <div class="chart-head"><span>CPU &amp; NVMe 温度 (°C)</span><strong id="ch-thermals-now">--</strong></div>
+                <svg id="chart-thermals" class="spark-svg" viewBox="0 0 420 132"></svg>
+              </div>
+              <div class="card chart-card">
+                <div class="chart-head"><span>CPU 利用率 &amp; IO 等待 (%)</span><strong id="ch-cpu-util-now">--</strong></div>
+                <svg id="chart-cpu-util" class="spark-svg" viewBox="0 0 420 132"></svg>
+              </div>
+              <div class="card chart-card">
+                <div class="chart-head"><span>系统内存 RAM 占用 (GiB)</span><strong id="ch-ram-now">--</strong></div>
+                <svg id="chart-ram" class="spark-svg" viewBox="0 0 420 132"></svg>
+              </div>
+              <div class="card chart-card">
+                <div class="chart-head"><span>Swap 交换空间占用 (GiB)</span><strong id="ch-swap-now">--</strong></div>
+                <svg id="chart-swap" class="spark-svg" viewBox="0 0 420 132"></svg>
+              </div>
+            </div>
+          </details>
+
+          <details class="mon-group" open>
+            <summary class="mon-group-head">
+              <span>3. NVMe 存储 I/O 与网卡传输（2 项）</span>
+              <span class="muted" id="mon-grp-io-sum">--</span>
+            </summary>
+            <div class="grid-2">
+              <div class="card chart-card">
+                <div class="chart-head"><span>NVMe 硬盘读写吞吐 (MB/s)</span><strong id="ch-disk-now">--</strong></div>
+                <svg id="chart-disk" class="spark-svg" viewBox="0 0 420 132"></svg>
+              </div>
+              <div class="card chart-card">
+                <div class="chart-head"><span>局域网网卡吞吐 (MB/s)</span><strong id="ch-net-now">--</strong></div>
+                <svg id="chart-net" class="spark-svg" viewBox="0 0 420 132"></svg>
+              </div>
+            </div>
+          </details>
+
+          <details class="mon-group" open>
+            <summary class="mon-group-head">
+              <span>4. AI 推理与生成效能趋势（跨重启 30 天留存）</span>
+              <span class="muted" id="mon-grp-ai-sum">--</span>
+            </summary>
+            <div class="grid-2">
+              <div class="card chart-card">
+                <div class="chart-head"><span>Strata 生成速度 Decode (tok/s)</span><strong id="ch-infer-speed-now">--</strong></div>
+                <svg id="chart-infer-speed" class="spark-svg" viewBox="0 0 420 132"></svg>
+              </div>
+              <div class="card chart-card">
+                <div class="chart-head"><span>Strata 专家命中 · MTP 接受 · PCIe 回退 (%)</span><strong id="ch-infer-eff-now">--</strong></div>
+                <svg id="chart-infer-eff" class="spark-svg" viewBox="0 0 420 132"></svg>
+              </div>
+            </div>
+          </details>
+
+          <div class="card mon-workload-card">
+            <div class="mon-wt-head">
+              <div class="asset-tabs" id="mon-wt-tabs" role="tablist">
+                <button class="seg-btn active" data-wt-tab="inference">Strata 推理记录 (<span id="wt-cnt-infer">0</span>)</button>
+                <button class="seg-btn" data-wt-tab="comfy">ComfyUI 生成记录 (<span id="wt-cnt-comfy">0</span>)</button>
+                <button class="seg-btn" data-wt-tab="events">模式切换与告警事件 (<span id="wt-cnt-events">0</span>)</button>
+              </div>
+              <div class="muted" id="mon-wt-summary">加载中...</div>
+            </div>
+            <div class="table-wrap mon-wt-table-wrap">
+              <table class="data-table" id="mon-workload-table"></table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: LOGS -->
+        <section id="tab-logs" class="tab-panel">
+          <div class="section-header-row">
+            <div class="section-title">日志中心</div>
+            <div class="log-controls">
+              <select id="log-unit" class="input-ctl">
+                <option value="strata-qwen4">Strata LLM 服务日志</option>
+                <option value="strata-engine">Strata 推理引擎明细</option>
+                <option value="comfyui">ComfyUI 图像与视频日志</option>
+                <option value="kernel">内核 / turing-unlock</option>
+                <option value="ai-console">AI Console 自身日志</option>
+              </select>
+              <select id="log-lines" class="input-ctl">
+                <option value="100">100 行</option>
+                <option value="200" selected>200 行</option>
+                <option value="500">500 行</option>
+              </select>
+              <input id="log-search" class="input-ctl" type="search" placeholder="关键词过滤..." />
+              <label class="chk-label"><input type="checkbox" id="log-auto" checked /> 自动刷新</label>
+              <button class="btn-ghost" id="btn-refresh-logs">刷新</button>
+              <button class="btn-ghost" id="btn-log-export">导出 .txt</button>
+              <button class="btn-ghost hidden" id="btn-log-bottom" title="滚动到最新日志">↓ 回到底部</button>
+            </div>
+          </div>
+          <div class="card log-card" id="log-card">
+            <pre id="log-output" class="log-pre">加载中...</pre>
+          </div>
+        </section>
+
+        <!-- TAB: WORKFLOWS & MEDIA ASSETS -->
+        <section id="tab-assets" class="tab-panel">
+          <div class="section-header-row">
+            <div class="asset-title-wrap">
+              <div class="section-title">ComfyUI 预置工作流（user/default/workflows）</div>
+              <span class="mini-badge neutral" id="wf-summary">0 个工作流</span>
+            </div>
+            <button class="btn-ghost" id="btn-refresh-workflows">刷新工作流</button>
+          </div>
+
+          <div class="card wf-card" id="wf-card">
+            <div class="wf-toolbar">
+              <div class="wf-toolbar-left">
+                <input id="wf-search" class="input-ctl" type="search" placeholder="搜索工作流文件名..." />
+                <span class="muted">支持上传、编辑 JSON、改名及移入回收站</span>
+              </div>
+              <div class="wf-toolbar-right">
+                <input id="wf-upload-subdir" class="input-ctl" type="text" placeholder="子目录(可选)" style="width: 120px;" />
+                <label class="btn-primary upload-btn" title="上传 .json 工作流文件（自动校验 JSON，不覆盖同名）">
+                  上传工作流
+                  <input type="file" id="wf-upload-input" multiple accept=".json,application/json" hidden />
+                </label>
+                <span class="muted" id="wf-upload-status"></span>
+              </div>
+            </div>
+            <div id="wf-list" class="wf-list"></div>
+          </div>
+
+          <div class="section-header-row">
+            <div class="asset-title-wrap">
+              <div class="section-title">ComfyUI 媒体资产管理（已生成图片/视频 · 已导入素材）</div>
+              <span class="mini-badge neutral" id="ast-summary">0 项 · 0 B</span>
+            </div>
+            <button class="btn-ghost" id="btn-refresh-assets">刷新列表</button>
+          </div>
+
+          <div class="card asset-toolbar">
+            <div class="asset-tabs" role="tablist">
+              <button class="seg-btn active" data-asset-scope="all">全部 (<span id="ast-cnt-all">0</span>)</button>
+              <button class="seg-btn" data-asset-scope="output">已生成 Output (<span id="ast-cnt-out">0</span>)</button>
+              <button class="seg-btn" data-asset-scope="input">已导入 Input (<span id="ast-cnt-in">0</span>)</button>
+              <button class="seg-btn" data-asset-scope="trash">回收站 (<span id="ast-cnt-trash">0</span>)</button>
+            </div>
+
+            <div class="asset-actions-right">
+              <input id="ast-search" class="input-ctl" type="search" placeholder="搜索文件名或子目录 (如 video/benchmarks)..." />
+              <input id="ast-upload-subdir" class="input-ctl" type="text" placeholder="上传子目录(可选)" style="width: 130px;" />
+              <label class="btn-ghost upload-btn" title="上传参考素材到 input/（单文件 ≤ 50 MiB，支持图片/视频）">
+                上传素材
+                <input type="file" id="ast-upload-input" multiple accept="image/*,video/*" hidden />
+              </label>
+              <span class="muted" id="ast-upload-status"></span>
+              <button class="btn-ghost hidden" id="ast-trash-restore" disabled>还原 (<span id="ast-restore-count">0</span>)</button>
+              <button class="btn-danger-outline hidden" id="ast-trash-purge" disabled>彻底清除 (<span id="ast-purge-count">0</span>)</button>
+              <button class="btn-danger-outline hidden" id="ast-empty-trash">清空回收站</button>
+              <button class="btn-ghost" id="ast-select-all">全选</button>
+              <button class="btn-primary" id="ast-batch-zip" disabled>打包下载 (<span id="ast-sel-count">0</span>)</button>
+              <button class="btn-danger-outline" id="ast-batch-del" disabled>批量移入回收站 (<span id="ast-del-count">0</span>)</button>
+            </div>
+          </div>
+
+          <div id="ast-grid" class="asset-grid"></div>
+        </section>
+
+        <!-- TAB: INVENTORY -->
+        <section id="tab-inventory" class="tab-panel">
+          <div class="section-header-row">
+            <div class="section-title">模型资产与磁盘分布</div>
+            <button class="btn-ghost" id="btn-refresh-inv">刷新清单</button>
+          </div>
+          <div class="grid-2">
+            <div class="card inv-card">
+              <div class="inv-head">Strata 引擎与 Qwen4-35B-A3B 权重</div>
+              <div class="muted inv-sub" id="inv-engine-info">--</div>
+              <div id="inv-qwen4-list" class="inv-list"></div>
+            </div>
+            <div class="card inv-card">
+              <div class="inv-head">ComfyUI 模型资产</div>
+              <div class="muted inv-sub" id="inv-wf-info">--</div>
+              <div id="inv-comfy-list" class="inv-list"></div>
+              <div class="inv-head" style="margin-top: 14px;">各区域磁盘占用</div>
+              <div id="inv-area-totals" class="inv-list"></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Lightbox Modal -->
+  <div id="asset-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-preview">
+      <div class="modal-head">
+        <div class="modal-title-wrap">
+          <span class="mini-badge" id="modal-scope-badge">已生成</span>
+          <strong id="modal-title" class="mono">--</strong>
+        </div>
+        <button class="btn-ghost" id="modal-close">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-img-wrap">
+          <img id="modal-img" alt="媒体预览" />
+          <video id="modal-video" controls loop playsinline style="display: none;"></video>
+        </div>
+        <div class="modal-meta-panel" id="modal-meta-panel">
+          <div class="inv-head">生成参数（内嵌元数据）</div>
+          <div id="modal-meta-content" class="meta-content muted">解析中...</div>
+          <button class="btn-ghost" id="btn-copy-prompt" disabled>复制 Prompt</button>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <span class="muted" id="modal-meta">--</span>
+        <div class="modal-foot-actions">
+          <a class="btn-primary" id="modal-download" href="#" download>下载源文件</a>
+          <button class="btn-ghost" id="modal-restore" style="display: none;">还原</button>
+          <button class="btn-ghost" id="modal-to-input">转为 Input</button>
+          <button class="btn-danger-outline" id="modal-delete">移入回收站</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Workflow JSON Editor Modal -->
+  <div id="wf-editor-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-editor">
+      <div class="modal-head">
+        <div class="modal-title-wrap">
+          <span class="mini-badge neutral">工作流 JSON</span>
+          <strong id="wf-editor-title" class="mono">--</strong>
+        </div>
+        <div class="modal-foot-actions">
+          <button class="btn-ghost" id="wf-editor-format">格式化 JSON</button>
+          <button class="btn-ghost" id="wf-editor-close">关闭</button>
+        </div>
+      </div>
+      <textarea id="wf-editor-text" class="wf-editor-text mono" spellcheck="false" aria-label="编辑工作流 JSON"></textarea>
+      <div class="modal-foot">
+        <span class="muted" id="wf-editor-status">就绪</span>
+        <div class="modal-foot-actions">
+          <button class="btn-primary" id="wf-editor-save">保存修改</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delete Confirm Modal -->
+  <div id="auth-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-confirm">
+      <div class="modal-head">
+        <strong>需要访问口令</strong>
+      </div>
+      <p class="confirm-desc">此控制台已启用访问口令保护，请输入口令解锁。</p>
+      <input id="auth-token-input" class="input-ctl" type="password" placeholder="访问口令" style="width:100%; box-sizing:border-box;" />
+      <div id="auth-error" class="muted" style="color:#b91c1c; margin-top:6px;"></div>
+      <div class="modal-foot-actions" style="justify-content:flex-end; margin-top:12px;">
+        <button class="btn-primary" id="btn-auth-unlock">解锁</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Delete Confirm Modal -->
+  <div id="confirm-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-confirm">
+      <div class="modal-head">
+        <strong id="confirm-title">确认操作</strong>
+      </div>
+      <p id="confirm-desc" class="confirm-desc">删除后将直接从服务器硬盘删除文件，无法恢复。</p>
+      <ul id="confirm-list" class="confirm-list mono"></ul>
+      <div class="modal-foot-actions" style="justify-content: flex-end; margin-top: 12px;">
+        <button class="btn-ghost" id="confirm-cancel">取消</button>
+        <button class="btn-danger-solid" id="confirm-ok">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

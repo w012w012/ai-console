@@ -1,0 +1,20 @@
+[Unit]
+Description=AI Workstation Control Panel (port 9000)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 根据实际部署用户与路径修改 User / Group / WorkingDirectory / ExecStart
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/ai-console
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-/home/ubuntu/ai-console/.env
+ExecStart=/home/ubuntu/ai-console/.venv/bin/uvicorn app:app --host 0.0.0.0 --port 9000 --workers 1 --timeout-graceful-shutdown 2
+Restart=always
+RestartSec=3
+TimeoutStopSec=5
+
+[Install]
+WantedBy=multi-user.target

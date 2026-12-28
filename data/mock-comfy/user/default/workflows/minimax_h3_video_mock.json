@@ -1,0 +1,8 @@
+{
+  "last_node_id": 3,
+  "nodes": [
+    {"id": 1, "type": "LoadImage"},
+    {"id": 2, "type": "UNETLoader"},
+    {"id": 3, "type": "SaveVideo"}
+  ]
+}

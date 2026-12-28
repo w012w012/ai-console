@@ -1,0 +1,7 @@
+{
+  "last_node_id": 2,
+  "nodes": [
+    {"id": 1, "type": "UNETLoader"},
+    {"id": 2, "type": "SaveImage"}
+  ]
+}

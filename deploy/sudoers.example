@@ -1,0 +1,14 @@
+# 允许运行 ai-console 的系统用户免密执行受管 GPU 服务的启停与重启（可选，Web 切换模式需要）
+# 安装方式（请先将 ubuntu 及单元名替换为你实际的用户名和服务名）：
+#   sudo cp deploy/sudoers.example /etc/sudoers.d/ai-console
+#   sudo chmod 0440 /etc/sudoers.d/ai-console
+#   sudo visudo -c
+
+ubuntu ALL=(root) NOPASSWD: \
+  /usr/bin/systemctl start strata-qwen4.service, \
+  /usr/bin/systemctl stop strata-qwen4.service, \
+  /usr/bin/systemctl restart strata-qwen4.service, \
+  /usr/bin/systemctl start comfyui.service, \
+  /usr/bin/systemctl stop comfyui.service, \
+  /usr/bin/systemctl restart comfyui.service, \
+  /usr/bin/systemctl restart ai-console.service

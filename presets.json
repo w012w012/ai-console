@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "presets": [
+    {
+      "id": "comfyui",
+      "title": "图像 & 视频生成 (ComfyUI)",
+      "desc": "扩散模型图像 / 视频生成工作流服务",
+      "service_unit": "comfyui.service",
+      "target": "comfyui",
+      "port": 8188,
+      "health_url": "http://127.0.0.1:8188/api/system_stats",
+      "icon": "🎨"
+    },
+    {
+      "id": "qwen4",
+      "title": "LLM 本地对话与接口 (Strata)",
+      "desc": "Strata 推理引擎 · OpenAI / Anthropic 兼容 API",
+      "service_unit": "strata-qwen4.service",
+      "target": "qwen4",
+      "port": 8080,
+      "health_url": "http://127.0.0.1:8080/health",
+      "icon": "🤖"
+    }
+  ]
+}

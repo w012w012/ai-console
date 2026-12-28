@@ -1,0 +1,22 @@
+[Unit]
+Description=Strata LLM Server (Web UI + OpenAI / Anthropic Compatible API)
+After=network-online.target
+Wants=network-online.target
+# 与 ComfyUI 互斥共享 GPU 显存时建议保留 Conflicts 声明
+Conflicts=comfyui.service
+
+[Service]
+Type=simple
+# 根据实际用户、Strata 路径与模型配置文件修改以下字段
+User=ubuntu
+WorkingDirectory=/home/ubuntu/Strata/terminal
+Environment=STRATA_NO_AUTO_UPDATE=1
+# 允许访问 Strata 控制面的主机名/IP（若仅通过本控制台同机转发可留 localhost,127.0.0.1）
+Environment=STRATA_ALLOWED_HOSTS=localhost,127.0.0.1
+ExecStart=/home/ubuntu/Strata/terminal/.venv/bin/python /home/ubuntu/Strata/terminal/serve/server.py --engine strata --config /home/ubuntu/Strata/terminal/strata-config.json --host 0.0.0.0 --port 8080 --no-api-key
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

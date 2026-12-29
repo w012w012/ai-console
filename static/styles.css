@@ -410,6 +410,28 @@ body {
 }
 .top-alert-chip:hover { background: #fee2e2; }
 
+.top-auth-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.top-auth-chip:hover { background: var(--surface); border-color: var(--border-strong); }
+.top-auth-chip.enabled {
+  background: var(--amber-soft);
+  border-color: #fde68a;
+  color: var(--amber-text);
+}
+.top-auth-chip svg { flex-shrink: 0; }
+
 /* ---- Banners & Alerts ---- */
 .transition-banner {
   margin: 14px 24px 0;
@@ -1958,6 +1980,8 @@ body {
   overflow: auto;
 }
 .auth-error { color: var(--danger-text); margin-top: 6px; min-height: 18px; }
+.auth-switch-row { margin: 10px 0 8px; font-weight: 600; }
+.auth-settings-help { margin: 6px 0 0; font-size: 12px; }
 .wf-editor-text {
   width: 100%;
   min-height: 55vh;

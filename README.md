@@ -129,13 +129,13 @@ pytest -q
 | 工作流 | GET / POST | `/api/workflows` `/file` `/upload` `/save` `/rename` `/delete` | ComfyUI JSON 工作流全生命周期管理 |
 | 媒体 | GET / POST | `/api/assets` `/upload` `/to-input` `/metadata` `/delete` `/trash/*` `/zip` | 输入/输出媒体管理、元数据提取、7 天回收站与流式 ZIP |
 | 运维 | GET / POST | `/api/logs` `/api/inventory` `/api/playground/chat` `/api/automation/idle` | 日志查询、磁盘模型盘点、测试台与空闲自动停机 |
-| 安全 | GET / POST | `/api/auth/status` `/login` `/logout` `/api/health` | 口令登录（HttpOnly Cookie）与健康检查 |
+| 安全 | GET / POST | `/api/auth/status` `/login` `/logout` `/settings` `/api/health` | 口令登录、手动开关与健康检查 |
 
 ---
 
 ## 安全机制说明
 
-- **访问口令（`AI_CONSOLE_TOKEN`）**：默认留空适配可信局域网免密；设置后除 `/api/health`、`/api/auth/*` 与静态页外，全部 `/api/*`（含 SSE）校验 `Bearer` 头或 HMAC-SHA256 签名 `HttpOnly` Cookie。
+- **访问口令（`AI_CONSOLE_TOKEN`）**：默认留空适配可信局域网免密；设置后除 `/api/health`、`/api/auth/*` 与静态页外，全部 `/api/*`（含 SSE）校验 `Bearer` 头或 HMAC-SHA256 签名 `HttpOnly` Cookie。也可在顶栏“口令”按钮中手动开关，设置会持久化到 SQLite，关闭时保留口令供以后重新开启。
 - **只读模式（`AI_CONSOLE_READONLY=1`）**：屏蔽所有状态修改类写接口，仅保留监控查看、下载与无状态测试台。
 - **CSRF / 路径越界防护**：校验非 GET `/api/*` 请求的 `Origin`/`Referer` 与 `Host` 同源性；文件、工作流与回收站接口均做 `Path.resolve()` 与目录逃逸校验。
 

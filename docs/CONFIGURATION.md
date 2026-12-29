@@ -88,8 +88,10 @@ cp .env.example .env
 |---|---|---|
 | `TELEMETRY_DB_PATH` | `<project>/data/telemetry.db` | SQLite（WAL）持久化数据库路径 |
 | `AI_CONSOLE_PRESETS_PATH` | `<project>/presets.json` | 模式切换预设卡片配置文件路径 |
-| `AI_CONSOLE_TOKEN` | 空 | 设置非空口令后，控制台开启访问鉴权；支持页面弹窗登录（HttpOnly Cookie）及 `Authorization: Bearer <token>` |
+| `AI_CONSOLE_TOKEN` | 空 | 初始访问口令；非空时开启鉴权，支持页面弹窗登录（HttpOnly Cookie）及 `Authorization: Bearer <token>`。也可在顶栏“口令”按钮中手动开关，手动设置会覆盖并持久化到 SQLite |
 | `AI_CONSOLE_READONLY` | `0` | 设为 `1` 后关闭所有状态写操作（无法切换/重启/删图/上传/修改配置） |
+
+手动口令开关通过 `/api/auth/settings` 读写。开启时必须提供非空口令；关闭时保留已保存口令，重启后仍按最后一次开关状态运行。
 
 ---
 
@@ -149,7 +151,7 @@ cp .env.example .env
          proxy_read_timeout 3600s;
      }
      ```
-2. **务必设置 `AI_CONSOLE_TOKEN`**，防止公网未授权控制主机服务。
+2. **务必启用登录口令**（可通过顶栏“口令”按钮设置），防止公网未授权控制主机服务。
 3. **同源 CSRF 校验提醒**：所有 `POST` 请求要求 `Origin`（若浏览器发送）与请求 `Host` 完全一致，请确保反代正确传递 `Host` 请求头（例如 `proxy_set_header Host $http_host;` 携带非标准端口时使用 `$http_host`）。
 4. **桌面通知限制**：现代浏览器要求仅在 `HTTPS` 或 `http://localhost` 下授权 `Notification` API，纯 HTTP 局域网 IP 访问时桌面通知可能受浏览器策略限制。
 

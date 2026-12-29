@@ -3102,12 +3102,76 @@ function applyReadonlyUI() {
   if (workflowItems.length) renderWorkflowsList();
 }
 
+function updateAuthSettingsButton() {
+  const label = $("auth-settings-label");
+  if (label) label.textContent = `口令：${authRequired ? "开启" : "关闭"}`;
+  const button = $("btn-auth-settings");
+  if (button) button.classList.toggle("enabled", authRequired);
+}
+
+function closeAuthSettings() {
+  const modal = $("auth-settings-modal");
+  if (modal) modal.classList.add("hidden");
+  const error = $("auth-settings-error");
+  if (error) error.textContent = "";
+}
+
+async function openAuthSettings() {
+  const modal = $("auth-settings-modal");
+  if (!modal) return;
+  try {
+    const r = await fetch("/api/auth/settings");
+    if (r.status === 401) {
+      $("auth-modal").classList.remove("hidden");
+      return;
+    }
+    const d = await r.json();
+    if (!r.ok || !d.ok) throw new Error(d.error || "无法读取口令设置");
+    $("auth-enabled-input").checked = Boolean(d.enabled);
+    $("auth-settings-token-input").value = "";
+    $("auth-settings-error").textContent = "";
+    modal.classList.remove("hidden");
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
+async function saveAuthSettings() {
+  const button = $("btn-auth-settings-save");
+  const error = $("auth-settings-error");
+  const enabled = $("auth-enabled-input").checked;
+  const token = $("auth-settings-token-input").value;
+  button.disabled = true;
+  button.textContent = "保存中...";
+  error.textContent = "";
+  try {
+    const r = await fetch("/api/auth/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled, token: token || null }),
+    });
+    const d = await r.json();
+    if (!r.ok || !d.ok) throw new Error(d.error || "保存失败");
+    authRequired = Boolean(d.enabled);
+    updateAuthSettingsButton();
+    closeAuthSettings();
+    toast(enabled ? "已启用登录口令" : "已关闭登录口令", "ok");
+    window.setTimeout(() => window.location.reload(), 250);
+  } catch (err) {
+    error.textContent = err.message;
+  } finally {
+    button.disabled = false;
+    button.textContent = "保存并刷新";
+  }
+}
+
 async function bootstrapApp() {
   try {
     const r = await fetch("/api/auth/status");
     const st = await r.json();
     authRequired = Boolean(st.auth_required);
     readonlyMode = Boolean(st.readonly);
+    updateAuthSettingsButton();
     if (authRequired && !st.authenticated) {
       $("auth-modal").classList.remove("hidden");
       return;
@@ -3578,6 +3642,15 @@ document.addEventListener("DOMContentLoaded", () => {
   $("btn-auth-unlock").addEventListener("click", submitAuth);
   $("auth-token-input").addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") submitAuth();
+  });
+  $("btn-auth-settings").addEventListener("click", openAuthSettings);
+  $("btn-auth-settings-cancel").addEventListener("click", closeAuthSettings);
+  $("btn-auth-settings-save").addEventListener("click", saveAuthSettings);
+  $("auth-settings-token-input").addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") saveAuthSettings();
+  });
+  $("auth-settings-modal").addEventListener("click", (ev) => {
+    if (ev.target === $("auth-settings-modal")) closeAuthSettings();
   });
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden && latestOverview) {

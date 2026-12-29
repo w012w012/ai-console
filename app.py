@@ -421,6 +421,7 @@ async def lifespan(_app: FastAPI):
                 pass
 
     await asyncio.to_thread(storage.init_db)
+    await _load_auth_settings()
     _latest_snapshot = await telemetry.collect_overview(record_history=True)
     _latest_snapshot["transition"] = controller.get_transition_state()
     _observe_activity(_latest_snapshot, update_clock=False)
@@ -528,8 +529,17 @@ class AuthLoginRequest(BaseModel):
     token: str = Field(min_length=1, max_length=512)
 
 
+class AuthSettingsRequest(BaseModel):
+    enabled: bool
+    token: str | None = Field(default=None, max_length=512)
+
+
 _AUTH_COOKIE = "ai_console_session"
-_READONLY_ALLOW_POST = {"/api/auth/login", "/api/auth/logout", "/api/playground/chat", "/api/assets/zip"}
+_AUTH_SETTINGS_KEY = "auth"
+_READONLY_ALLOW_POST = {
+    "/api/auth/login", "/api/auth/logout", "/api/auth/settings",
+    "/api/playground/chat", "/api/assets/zip",
+}
 
 
 def _session_cookie_value(token: str) -> str:
@@ -548,6 +558,17 @@ def _is_authenticated(request: Request) -> bool:
     if cookie and hmac.compare_digest(cookie, _session_cookie_value(token)):
         return True
     return False
+
+
+async def _load_auth_settings() -> None:
+    """Apply the manual auth switch persisted in SQLite, if one exists."""
+    settings = await asyncio.to_thread(storage.get_setting, _AUTH_SETTINGS_KEY, None)
+    if not isinstance(settings, dict) or "enabled" not in settings:
+        return
+    token = settings.get("token")
+    if not isinstance(token, str):
+        token = ""
+    config.TOKEN = token if settings.get("enabled") else ""
 
 
 def _same_origin(url: str, host_header: str) -> bool:
@@ -715,6 +736,34 @@ async def auth_logout():
     resp = JSONResponse(content={"ok": True})
     resp.delete_cookie(key=_AUTH_COOKIE, path="/")
     return resp
+
+
+@app.get("/api/auth/settings")
+async def get_auth_settings():
+    return {"ok": True, "enabled": bool(config.TOKEN)}
+
+
+@app.post("/api/auth/settings")
+async def set_auth_settings(payload: AuthSettingsRequest):
+    current = await asyncio.to_thread(storage.get_setting, _AUTH_SETTINGS_KEY, {})
+    if not isinstance(current, dict):
+        current = {}
+    saved_token = current.get("token")
+    if not isinstance(saved_token, str):
+        saved_token = ""
+    supplied_token = (payload.token or "").strip()
+    token = supplied_token or config.TOKEN or saved_token
+    if payload.enabled and not token:
+        return JSONResponse(
+            status_code=400,
+            content={"ok": False, "error": "启用登录口令前请先填写口令"},
+        )
+    settings = {"enabled": payload.enabled, "token": token}
+    await asyncio.to_thread(storage.set_setting, _AUTH_SETTINGS_KEY, settings)
+    # Keep the existing middleware simple: an empty effective token means
+    # passwordless LAN access, while the saved token remains available.
+    config.TOKEN = token if payload.enabled else ""
+    return {"ok": True, "enabled": payload.enabled}
 
 
 @app.get("/api/overview")

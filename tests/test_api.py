@@ -297,6 +297,41 @@ def test_token_auth_cookie_bearer_and_csrf(client, monkeypatch):
     assert client.get("/api/overview").status_code == 401
 
 
+def test_manual_auth_settings_toggle_and_persist(client, monkeypatch):
+    import config
+    import storage
+
+    monkeypatch.setattr(config, "TOKEN", "")
+    monkeypatch.setattr(config, "READONLY", False)
+    origin = {"Origin": "http://testserver"}
+
+    assert client.get("/api/auth/settings").json()["enabled"] is False
+    assert client.post("/api/auth/settings", json={"enabled": True}, headers=origin).status_code == 400
+    r = client.post(
+        "/api/auth/settings", json={"enabled": True, "token": "manual-secret"}, headers=origin
+    )
+    assert r.status_code == 200 and r.json()["enabled"] is True
+    assert client.get("/api/overview").status_code == 401
+    assert client.post(
+        "/api/auth/login", json={"token": "manual-secret"}, headers=origin
+    ).status_code == 200
+
+    # Disabling requires the current authenticated session and preserves the token.
+    r = client.post("/api/auth/settings", json={"enabled": False}, headers=origin)
+    assert r.status_code == 200 and r.json()["enabled"] is False
+    assert storage.get_setting("auth") == {"enabled": False, "token": "manual-secret"}
+    client.cookies.clear()
+    assert client.get("/api/overview").status_code == 200
+
+    # Re-enabling without a token reuses the saved token.
+    r = client.post("/api/auth/settings", json={"enabled": True}, headers=origin)
+    assert r.status_code == 200
+    assert client.get("/api/overview").status_code == 401
+    assert client.post(
+        "/api/auth/login", json={"token": "manual-secret"}, headers=origin
+    ).status_code == 200
+
+
 def test_readonly_blocks_writes(client, tmp_path, monkeypatch):
     import config
 

@@ -97,6 +97,7 @@ def test_probe_strata_parses_metrics(monkeypatch):
     monkeypatch.setattr(config, "MOCK", False)
     health = {"loaded": True, "model": "qwen4-test", "max_context": 524288, "images": True}
     metrics = {
+        "time": 1000.0,
         "engine": {
             "version": "0.1.94", "kv": "int8", "mtp_max": 3, "prefill_cap": 8192,
             "expert_slots": 8351, "experts": 10240, "expert_cache_mib": 15629,
@@ -117,6 +118,10 @@ def test_probe_strata_parses_metrics(monkeypatch):
             "finish": "stop", "drafts_accepted": 128, "drafts_offered": 200,
             "pcie_share": 0.125,
         }],
+        "history": {
+            "tok_s": [30.0, 31.2],
+            "prefill_tok_s_mean": [2000.0, 2048.0],
+        },
     }
 
     class FakeClient:
@@ -146,6 +151,10 @@ def test_probe_strata_parses_metrics(monkeypatch):
     assert req["pcie_share_pct"] == 12.5
     assert req["ttft_s"] == 0.42
     assert data["last_request"]["mtp_accept_pct"] == 64.0
+    assert data["performance_history"] == [
+        {"ts": 999.0, "decode_tok_s": 30.0, "prefill_tok_s": 2000.0},
+        {"ts": 1000.0, "decode_tok_s": 31.2, "prefill_tok_s": 2048.0},
+    ]
 
     # Also verify Glimmer /metrics (kv_global + kv_swa + dflash2 without MoE fields)
     metrics_g = {
@@ -168,6 +177,7 @@ def test_probe_strata_parses_metrics(monkeypatch):
     assert gdata["engine"]["drafting"] == "dflash2"
     assert gdata["engine"]["arch"] == "muse-glimmer"
     assert gdata["vision_device"] in ("cpu", "gpu")
+    assert gdata["performance_history"] == []
 
     # Verify vision device detection from Glimmer run config (--vision-mode gpu)
     import tempfile, json

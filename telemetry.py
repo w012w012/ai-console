@@ -621,6 +621,10 @@ def _mock_strata() -> dict[str, Any]:
             "duration_s": round(15.8 + i * 1.2, 1),
             "finish": "stop",
         })
+    performance_history = [
+        {"ts": r["time"], "decode_tok_s": r["decode_tok_s"], "prefill_tok_s": r["prefill_tok_s"]}
+        for r in reversed(recent_requests)
+    ]
     is_glimmer = mock_state.active_mode == "glimmer"
     is_nemochonk = mock_state.active_mode == "nemochonk"
     return {
@@ -698,6 +702,7 @@ def _mock_strata() -> dict[str, Any]:
             "reused": 768 if busy else None,
         },
         "recent_requests": recent_requests,
+        "performance_history": performance_history,
     }
 
 
@@ -763,6 +768,41 @@ def _read_strata_vision_device(arch: str | None = None, model_id: str | None = N
         if val in ("cpu", "gpu"):
             return val
     return "cpu"
+
+
+def _strata_performance_history(metrics: dict[str, Any]) -> list[dict[str, Any]]:
+    """Convert Strata's native one-second history arrays into chart samples."""
+    history = metrics.get("history") or {}
+    if not isinstance(history, dict):
+        return []
+    decode = history.get("tok_s") or []
+    prefill = history.get("prefill_tok_s_mean") or []
+    if not isinstance(decode, list) or not isinstance(prefill, list):
+        return []
+    count = max(len(decode), len(prefill))
+    if not count:
+        return []
+    try:
+        now = float(metrics.get("time") or time.time())
+    except (TypeError, ValueError):
+        now = time.time()
+
+    def value(values: list[Any], index: int) -> float | None:
+        if index >= len(values):
+            return None
+        raw = values[index]
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(raw):
+            return None
+        return round(float(raw), 3)
+
+    return [
+        {
+            "ts": round(now - (count - 1 - i), 1),
+            "decode_tok_s": value(decode, i),
+            "prefill_tok_s": value(prefill, i),
+        }
+        for i in range(count)
+    ]
 
 
 async def _probe_strata() -> dict[str, Any]:
@@ -894,6 +934,7 @@ async def _probe_strata() -> dict[str, Any]:
             "engine": engine_detail,
             "live": live_detail,
             "recent_requests": recent_requests,
+            "performance_history": _strata_performance_history(metrics or {}),
         }
     except Exception:
         return {"reachable": False}

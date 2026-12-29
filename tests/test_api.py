@@ -609,6 +609,15 @@ def test_ui_assets_are_cache_busted_and_vram_nagging_is_gone(client):
     assert "no-store" in home.headers.get("cache-control", "")
     assert "/static/app.js?v=" in home.text
     assert "/static/styles.css?v=" in home.text
+    for required in (
+        "Strata 推理性能",
+        'id="strata-decode-badge"',
+        'id="strata-prefill-badge"',
+        'id="gpu-vram-text"',
+        'id="gpu-pwr-text"',
+        'id="gpu-util-text"',
+    ):
+        assert required in home.text
 
     js = client.get("/static/app.js")
     assert js.status_code == 200

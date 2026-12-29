@@ -523,12 +523,39 @@ function renderOverview(data) {
       }
     }
 
-    // Overview live chart (VRAM % & GPU Temp °C)
+    // Overview live chart: Strata's native Decode / Prefill performance history.
     const ovHist = ovHistory.length ? ovHistory : (Array.isArray(data.history) ? data.history : []);
+    const strataActive = isLlmMode(mode) && strata.reachable;
+    let perfHist = [];
+    if (strataActive) {
+      if (Array.isArray(strata.performance_history) && strata.performance_history.length) {
+        perfHist = strata.performance_history.slice(-90);
+      } else if (Array.isArray(strata.recent_requests) && strata.recent_requests.length) {
+        // Compatibility fallback for older Strata versions without native history.
+        perfHist = strata.recent_requests.slice().reverse().map((r) => ({
+          ts: r.time ?? data.timestamp,
+          decode_tok_s: r.decode_tok_s,
+          prefill_tok_s: r.prefill_tok_s,
+        })).slice(-90);
+      } else {
+        perfHist = ovHist;
+      }
+    }
+    const perfTimes = perfHist.map((x) => x.ts);
+    const lastPerf = perfHist.length ? perfHist[perfHist.length - 1] : {};
+    const decodeNow = strataActive
+      ? (lastPerf.decode_tok_s ?? strata.live?.tok_s ?? strata.last_request?.decode_tok_s)
+      : null;
+    const prefillNow = strataActive
+      ? (lastPerf.prefill_tok_s ?? strata.last_request?.prefill_tok_s)
+      : null;
+    $("strata-title").textContent = `Strata 推理性能 · ${strataActive ? (activeModeLabel || shortModeName) : "待机"}`;
+    $("strata-decode-badge").textContent = `Decode ${decodeNow != null ? fmtNum(decodeNow) : "--"} tok/s`;
+    $("strata-prefill-badge").textContent = `Prefill ${prefillNow != null ? fmtNum(prefillNow) : "--"} tok/s`;
     renderSpark("chart-ov-live", [
-      { label: "显存占用 (%)", color: "#2563eb", unit: "%", values: ovHist.map((x) => x.vram_pct) },
-      { label: "GPU 温度 (°C)", color: "#71717a", unit: "°C", dashed: true, values: ovHist.map((x) => x.gpu_temp_c) },
-    ], 0, 100, "#2563eb", "%", ovHist.map((x) => x.ts), { hideLegend: true });
+      { label: "Decode (tok/s)", color: "#2563eb", unit: " tok/s", values: perfHist.map((x) => x.decode_tok_s) },
+      { label: "Prefill (tok/s)", color: "#71717a", unit: " tok/s", dashed: true, values: perfHist.map((x) => x.prefill_tok_s) },
+    ], 0, 100, "#2563eb", " tok/s", perfTimes, { hideLegend: true });
 
     // Host system cards (within the same 6-card row)
     const cpuTempTxt = sys.cpu_temp_c != null ? `${sys.cpu_temp_c}°C` : "--°C";
@@ -556,12 +583,6 @@ function renderOverview(data) {
 
     // GPU telemetry
     if (gpu.available) {
-      $("gpu-title").textContent = `显存占用 & GPU 温度 · ${gpu.name}${vramG ? ` (${vramG})` : ""}`;
-      const unlockBadge = $("gpu-unlock-badge");
-      if (unlockBadge) unlockBadge.classList.toggle("hidden", !sys.turing_unlocked);
-      $("gpu-pcie-badge").textContent = `PCIe Gen${gpu.pcie_gen} ×${gpu.pcie_width}`;
-      $("gpu-clock-badge").textContent = `SM ${gpu.clock_sm_mhz} MHz`;
-
       const tempEl = $("gpu-temp");
       tempEl.textContent = `${Math.round(gpu.temp_c)}°C`;
       tempEl.className = gpu.temp_c >= 72 ? "temp-pill warm" : "temp-pill";

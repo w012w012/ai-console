@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>AI Console · 算力调度台</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23111827'/%3E%3Cpath d='M12 6l6 6-6 6-6-6 6-6z' fill='none' stroke='%23ffffff' stroke-width='2'/%3E%3Ccircle cx='12' cy='12' r='1.75' fill='%23ffffff'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261229h" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261229i" />
 </head>
 <body>
   <div id="toast-root" class="toast-root" aria-live="polite"></div>
@@ -193,19 +193,18 @@
 
           <!-- Three-column Overview Workspace: GPU chart + Mode Switcher + ComfyUI Queue -->
           <div class="ov-three-grid">
-          <!-- Column 1: Real-Time GPU Chart (compact) -->
+          <!-- Column 1: Real-Time Strata Performance Chart (compact) -->
           <div class="card chart-card ov-chart-card">
             <div class="ov-chart-head">
               <div class="ov-chart-title-wrap">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-                <span class="card-title" id="gpu-title">显存占用 &amp; GPU 温度</span>
-                <span class="mini-badge green hidden" id="gpu-unlock-badge">FP16 已解锁</span>
-                <span class="mini-badge neutral" id="gpu-pcie-badge">PCIe --</span>
-                <span class="mini-badge neutral" id="gpu-clock-badge">SM -- MHz</span>
+                <span class="card-title" id="strata-title">Strata 推理性能</span>
+                <span class="mini-badge blue" id="strata-decode-badge">Decode -- tok/s</span>
+                <span class="mini-badge neutral" id="strata-prefill-badge">Prefill -- tok/s</span>
               </div>
               <div class="ov-chart-legend">
-                <span class="legend-item"><span class="legend-line solid"></span>显存占用 (%)</span>
-                <span class="legend-item"><span class="legend-line dashed"></span>GPU 温度 (°C)</span>
+                <span class="legend-item"><span class="legend-line solid"></span>Decode (tok/s)</span>
+                <span class="legend-item"><span class="legend-line dashed"></span>Prefill (tok/s)</span>
                 <button type="button" class="link-btn" id="btn-goto-monitor">完整监控 →</button>
               </div>
             </div>
@@ -866,6 +865,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261229h"></script>
+  <script src="/static/app.js?v=20261229i"></script>
 </body>
 </html>

@@ -259,3 +259,46 @@ def test_build_tick_is_compact_and_deltas_heavy_sections():
     snap2["strata"]["recent_requests"].append({"id": 99})
     tick2 = app_module._build_tick(snap2)
     assert "recent_requests" in tick2["overview"]["strata"]
+
+
+def test_sudo_systemctl_uses_generous_timeout_for_heavy_unmap(monkeypatch):
+    import controller
+
+    monkeypatch.setattr(controller.config, "MOCK", False)
+    seen_timeouts = []
+
+    async def fake_run_cmd(cmd, timeout=8.0):
+        seen_timeouts.append((cmd, timeout))
+        return 0, "", ""
+
+    monkeypatch.setattr(controller, "_run_cmd", fake_run_cmd)
+    asyncio.run(controller._run_sudo_systemctl("stop", "strata-nemochonk.service"))
+    assert len(seen_timeouts) == 1
+    assert seen_timeouts[0][1] >= 60.0
+
+
+def test_switch_mode_llm_readiness_timeouts(monkeypatch):
+    import controller
+
+    monkeypatch.setattr(controller.config, "MOCK", False)
+    waits = {}
+
+    async def fake_sudo(action, unit):
+        return None
+
+    async def fake_wait_gpu(units, timeout_s=20.0, idle_mib=1024):
+        return True
+
+    async def fake_wait_http(url, timeout_s=120.0, unit=""):
+        waits[unit] = timeout_s
+
+    monkeypatch.setattr(controller, "_run_sudo_systemctl", fake_sudo)
+    monkeypatch.setattr(controller, "_wait_gpu_released", fake_wait_gpu)
+    monkeypatch.setattr(controller, "_wait_http", fake_wait_http)
+
+    for target in ("qwen4", "glimmer", "nemochonk"):
+        asyncio.run(controller.switch_mode(target))
+
+    assert waits["strata-qwen4.service"] >= 240.0
+    assert waits["strata-glimmer.service"] >= 240.0
+    assert waits["strata-nemochonk.service"] >= 240.0

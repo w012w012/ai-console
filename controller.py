@@ -53,10 +53,15 @@ def _units_map() -> dict[str, str]:
     }
 
 
+#: Generous timeout for ``systemctl start/stop/restart`` (> systemd TimeoutStopSec=60
+#: on Strata units) so unpinning ~30-50 GiB of host RAM and VRAM does not fail prematurely.
+SYSTEMCTL_TIMEOUT_S = 65.0
+
+
 def _health_map() -> dict[str, tuple[str, float]]:
     return {
-        "qwen4": (f"{config.STRATA_URL}/health", 150.0),
-        "glimmer": (f"{config.STRATA_URL}/health", 150.0),
+        "qwen4": (f"{config.STRATA_URL}/health", 240.0),
+        "glimmer": (f"{config.STRATA_URL}/health", 240.0),
         "nemochonk": (f"{config.STRATA_URL}/health", 240.0),
         "comfyui": (f"{config.COMFY_URL}/api/system_stats", 90.0),
     }
@@ -110,7 +115,10 @@ async def _run_sudo_systemctl(action: str, unit: str) -> None:
     if config.MOCK:
         await asyncio.sleep(0.4)
         return
-    rc, out, err = await _run_cmd(["sudo", "-n", "/usr/bin/systemctl", action, unit])
+    rc, out, err = await _run_cmd(
+        ["sudo", "-n", "/usr/bin/systemctl", action, unit],
+        timeout=SYSTEMCTL_TIMEOUT_S,
+    )
     if rc != 0:
         raise RuntimeError(f"systemctl {action} {unit} 失败: {err or out or f'exit {rc}'}")
 

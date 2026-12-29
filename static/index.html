@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>AI Console · 算力调度台</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%23111827'/%3E%3Cpath d='M12 6l6 6-6 6-6-6 6-6z' fill='none' stroke='%23ffffff' stroke-width='2'/%3E%3Ccircle cx='12' cy='12' r='1.75' fill='%23ffffff'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261230a" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261230b" />
 </head>
 <body>
   <div id="toast-root" class="toast-root" aria-live="polite"></div>
@@ -137,7 +137,7 @@
               </div>
               <div class="kpi-val mono" id="kpi-vram-val">-- / -- GiB</div>
               <div class="bar-track"><div class="bar-fill ink" id="kpi-vram-bar"></div></div>
-              <div class="kpi-foot" id="kpi-vram-foot">可用显存 -- MiB</div>
+              <div class="kpi-foot hidden" id="kpi-vram-foot" hidden>可用显存 -- MiB</div>
             </div>
 
             <div class="card kpi-card">
@@ -146,7 +146,7 @@
                 <span class="temp-pill" id="gpu-temp">--°C</span>
               </div>
               <div class="kpi-val mono" id="kpi-gpu-thermal">--°C · -- W</div>
-              <div class="kpi-foot" id="kpi-gpu-foot">功耗上限 -- W · 算力 --%</div>
+              <div class="kpi-foot hidden" id="kpi-gpu-foot" hidden>功耗上限 -- W · 算力 --%</div>
             </div>
 
             <div class="card kpi-card">
@@ -155,7 +155,7 @@
                 <span class="mini-badge neutral" id="kpi-infer-badge">待机</span>
               </div>
               <div class="kpi-val mono" id="kpi-infer-val">--</div>
-              <div class="kpi-foot" id="kpi-infer-foot">等待服务激活或完成任务</div>
+              <div class="kpi-foot hidden" id="kpi-infer-foot" hidden>等待服务激活或完成任务</div>
             </div>
 
             <div class="card kpi-card">
@@ -164,7 +164,7 @@
                 <span class="kpi-meta mono" id="cpu-threads">--°C</span>
               </div>
               <div class="kpi-val mono" id="cpu-pct">--%</div>
-              <div class="kpi-foot mono" id="cpu-load">-- 线程 · 负载 -- / -- / --</div>
+              <div class="kpi-foot mono hidden" id="cpu-load" hidden>-- 线程 · 负载 -- / -- / --</div>
             </div>
 
             <div class="card kpi-card">
@@ -174,7 +174,7 @@
               </div>
               <div class="kpi-val mono" id="ram-used">-- / -- GiB</div>
               <div class="bar-track"><div class="bar-fill ink" id="ram-bar"></div></div>
-              <div class="kpi-foot-group">
+              <div class="kpi-foot-group hidden" hidden>
                 <div class="kpi-foot" id="ram-avail">可用约 -- GiB</div>
                 <div class="kpi-foot mono" id="swap-line">Swap: --</div>
               </div>
@@ -187,7 +187,7 @@
               </div>
               <div class="kpi-val mono" id="disk-used">-- / -- GiB</div>
               <div class="bar-track"><div class="bar-fill ink" id="disk-bar"></div></div>
-              <div class="kpi-foot" id="disk-free">剩余 -- GiB</div>
+              <div class="kpi-foot hidden" id="disk-free" hidden>剩余 -- GiB</div>
             </div>
           </div>
 
@@ -859,6 +859,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261230a"></script>
+  <script src="/static/app.js?v=20261230b"></script>
 </body>
 </html>

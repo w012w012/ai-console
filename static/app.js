@@ -471,7 +471,11 @@ function renderOverview(data) {
     document.querySelectorAll("#mode-cards .mode-card").forEach((c) => c.classList.toggle("disabled", busy));
     $("btn-stop-all").disabled = busy || readonlyMode;
 
-    // 6 Overview KPI & Host Cards
+    // 6 Overview KPI & Host Cards. Secondary details stay in card tooltips.
+    const setKpiTitle = (valueId, detail) => {
+      const valueEl = $(valueId);
+      if (valueEl) valueEl.closest(".kpi-card").title = detail;
+    };
     if (gpu.available) {
       const vramUsedG = (gpu.vram_used_mib / 1024).toFixed(1);
       const vramTotG = (gpu.vram_total_mib / 1024).toFixed(1);
@@ -479,9 +483,11 @@ function renderOverview(data) {
       $("kpi-vram-pct").textContent = `${gpu.vram_pct}%`;
       $("kpi-vram-bar").style.width = `${Math.min(100, gpu.vram_pct)}%`;
       $("kpi-vram-foot").textContent = `可用 ${Number(gpu.vram_free_mib || 0).toLocaleString()} MiB`;
+      setKpiTitle("kpi-vram-val", $("kpi-vram-foot").textContent);
 
       $("kpi-gpu-thermal").textContent = `${Math.round(gpu.temp_c)}°C · ${Math.round(gpu.power_w)} W`;
       $("kpi-gpu-foot").textContent = `上限 ${Math.round(gpu.power_limit_w || 0)} W · 算力 ${gpu.util_pct}% · SM ${gpu.clock_sm_mhz} MHz`;
+      setKpiTitle("kpi-gpu-thermal", $("kpi-gpu-foot").textContent);
     }
     const inferLabelEl = $("kpi-infer-label");
     const inferBadgeEl = $("kpi-infer-badge");
@@ -522,6 +528,7 @@ function renderOverview(data) {
         inferValEl.textContent = "显存空闲";
         inferFootEl.textContent = "切换模型或生图";
       }
+      if (inferFootEl) setKpiTitle("kpi-infer-val", inferFootEl.textContent);
     }
 
     // Overview live chart: Strata's native Decode / Prefill performance history.
@@ -564,6 +571,7 @@ function renderOverview(data) {
     $("cpu-pct").textContent = `${sys.cpu_pct ?? "--"}%`;
     const load = sys.load_avg || ["--", "--", "--"];
     $("cpu-load").textContent = `${sys.cpu_threads || "--"} 线程 · 负载 ${load[0]}/${load[1]}/${load[2]}`;
+    setKpiTitle("cpu-pct", $("cpu-load").textContent);
 
     if (sys.ram) {
       $("ram-pct").textContent = `${sys.ram.pct}%`;
@@ -574,12 +582,14 @@ function renderOverview(data) {
     if (sys.swap) {
       $("swap-line").textContent = `Swap ${fmtGiB(sys.swap.used_bytes)}/${fmtGiB(sys.swap.total_bytes)} GiB (${sys.swap.pct ?? 0}%)`;
     }
+    setKpiTitle("ram-used", `${$("ram-avail").textContent} · ${$("swap-line").textContent}`);
     if (sys.disk) {
       const dTemp = sys.disk.temp_c != null ? `${sys.disk.temp_c}°C` : "--°C";
       $("disk-pct").textContent = `${sys.disk.pct}%`;
       $("disk-used").textContent = `${fmtGiB(sys.disk.used_bytes)}/${fmtGiB(sys.disk.total_bytes)} GiB`;
       $("disk-bar").style.width = `${Math.min(100, sys.disk.pct)}%`;
       $("disk-free").textContent = `余 ${fmtGiB(sys.disk.free_bytes)} GiB · ${dTemp} · 读 ${sys.disk.read_mb_s ?? 0}/写 ${sys.disk.write_mb_s ?? 0} MB/s`;
+      setKpiTitle("disk-used", $("disk-free").textContent);
     }
 
     // GPU telemetry

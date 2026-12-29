@@ -610,7 +610,7 @@ def test_ui_assets_are_cache_busted_and_vram_nagging_is_gone(client):
     assert "/static/app.js?v=" in home.text
     assert "/static/styles.css?v=" in home.text
     for required in (
-        "Strata 推理性能",
+        "Strata 性能",
         'id="strata-decode-badge"',
         'id="strata-prefill-badge"',
         'id="gpu-vram-text"',

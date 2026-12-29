@@ -3,8 +3,8 @@
   "presets": [
     {
       "id": "comfyui",
-      "title": "图像 & 视频生成 (ComfyUI)",
-      "desc": "扩散模型图像 / 视频生成工作流服务",
+      "title": "ComfyUI 图像 / 视频",
+      "desc": "扩散模型工作流",
       "service_unit": "comfyui.service",
       "target": "comfyui",
       "port": 8188,
@@ -13,7 +13,7 @@
     },
     {
       "id": "qwen4",
-      "title": "Qwen4-35B-A3B 对话与推理 (Strata)",
+      "title": "Qwen4-35B-A3B (Strata)",
       "desc": "MoE 3B 激活 · UD-Q4_K_M-Abliterated · 256K 上下文",
       "service_unit": "strata-qwen4.service",
       "target": "qwen4",
@@ -24,8 +24,8 @@
     },
     {
       "id": "glimmer",
-      "title": "Glimmer 1.5 30B (SC117 UD-Q4_K_XL)",
-      "desc": "Dense 30B Abliterated · DFlash-2 (k=8) + GPU 视觉 · 256K 上下文 · q8_0 KV",
+      "title": "Glimmer 1.5 30B",
+      "desc": "SC117 UD-Q4_K_XL · Dense 30B Abliterated · DFlash-2 k=8 · GPU 视觉 · 256K 上下文 · q8_0 KV",
       "service_unit": "strata-glimmer.service",
       "target": "glimmer",
       "port": 8080,
@@ -35,8 +35,8 @@
     },
     {
       "id": "nemochonk",
-      "title": "NemoChonk 95B (Abiray Uncensored GSQ-RCO IQ3_XXS)",
-      "desc": "Mistral 5 Nano 95B-A7B · Hybrid GPU+RAM + CPU 视觉 · 256K 上下文",
+      "title": "NemoChonk 95B",
+      "desc": "Abiray Uncensored GSQ-RCO IQ3_XXS · Mistral 5 Nano 95B-A7B · Hybrid GPU+RAM + CPU 视觉 · 256K 上下文",
       "service_unit": "strata-nemochonk.service",
       "target": "nemochonk",
       "port": 8080,

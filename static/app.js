@@ -96,7 +96,7 @@ function copyText(text) {
     toast("当前无可复制内容", "error");
     return;
   }
-  const done = () => toast(`已复制: ${text}`, "ok");
+  const done = () => toast("已复制", "ok");
   if (navigator.clipboard && window.isSecureContext) {
     navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
   } else {
@@ -393,7 +393,8 @@ function renderOverview(data) {
   const vramG = gpu.vram_total_mib ? `${Math.round(gpu.vram_total_mib / 1024)} GiB` : "";
   const hwLine = `${gpuName}${vramG ? ` (${vramG})` : ""}${ramGiB ? ` · ${ramGiB} GiB RAM` : ""}${sys.cpu_model ? ` · ${sys.cpu_model}` : ""}`;
   document.title = sys.hostname ? `AI Console · ${sys.hostname}` : "AI Console · 算力调度台";
-  $("hw-summary").textContent = hwLine;
+  $("hw-summary").textContent = `${gpuName}${ramGiB ? ` · ${ramGiB} GiB` : ""}`;
+  $("hw-summary").title = hwLine;
   const mockBadge = $("mock-mode-badge");
   if (mockBadge) {
     const isMock = String(gpu.driver_version || "").toLowerCase().includes("mock") || String(sys.os || "").toLowerCase().includes("mock");
@@ -477,7 +478,7 @@ function renderOverview(data) {
       $("kpi-vram-val").textContent = `${vramUsedG}/${vramTotG} GiB`;
       $("kpi-vram-pct").textContent = `${gpu.vram_pct}%`;
       $("kpi-vram-bar").style.width = `${Math.min(100, gpu.vram_pct)}%`;
-      $("kpi-vram-foot").textContent = `驱动可用余量 ${Number(gpu.vram_free_mib || 0).toLocaleString()} MiB`;
+      $("kpi-vram-foot").textContent = `可用 ${Number(gpu.vram_free_mib || 0).toLocaleString()} MiB`;
 
       $("kpi-gpu-thermal").textContent = `${Math.round(gpu.temp_c)}°C · ${Math.round(gpu.power_w)} W`;
       $("kpi-gpu-foot").textContent = `上限 ${Math.round(gpu.power_limit_w || 0)} W · 算力 ${gpu.util_pct}% · SM ${gpu.clock_sm_mhz} MHz`;
@@ -490,14 +491,14 @@ function renderOverview(data) {
       if (isLlmMode(mode)) {
         const liveTps = strata.live?.tok_s;
         const lastReq = strata.last_request;
-        inferLabelEl.textContent = "推理速度";
+        inferLabelEl.textContent = "推理";
         if (liveTps != null) {
           inferBadgeEl.textContent = "实时";
           inferBadgeEl.className = "mini-badge green";
           inferValEl.textContent = `${liveTps} tok/s`;
-          inferFootEl.textContent = `已生成 ${strata.live?.generated ?? 0} tokens · 排队 ${strata.live?.queued ?? 0}`;
+          inferFootEl.textContent = `生成 ${strata.live?.generated ?? 0} · 排队 ${strata.live?.queued ?? 0}`;
         } else if (lastReq && lastReq.decode_tok_s != null) {
-          inferBadgeEl.textContent = "最近请求";
+          inferBadgeEl.textContent = "最近";
           inferBadgeEl.className = "mini-badge neutral";
           inferValEl.textContent = `${lastReq.decode_tok_s} tok/s`;
           inferFootEl.textContent = `Prefill ${lastReq.prefill_tok_s ?? "--"} t/s · TTFT ${lastReq.ttft_s ?? "--"}s · 命中 ${lastReq.hit_rate_pct ?? "--"}%`;
@@ -513,13 +514,13 @@ function renderOverview(data) {
         inferBadgeEl.className = comfy.queue_running > 0 ? "mini-badge blue" : "mini-badge neutral";
         inferValEl.textContent = `运行 ${comfy.queue_running ?? 0} · 排队 ${comfy.queue_pending ?? 0}`;
         const pct = comfy.ws?.progress?.pct;
-        inferFootEl.textContent = pct != null ? `当前节点进度 ${pct}%` : (comfy.recent_images?.length ? `最近出图 ${comfy.recent_images[0]}` : "等待队列任务");
+        inferFootEl.textContent = pct != null ? `进度 ${pct}%` : (comfy.recent_images?.length ? `最近 ${comfy.recent_images[0]}` : "等待任务");
       } else {
         inferLabelEl.textContent = "推理状态";
         inferBadgeEl.textContent = "待机";
         inferBadgeEl.className = "mini-badge neutral";
         inferValEl.textContent = "显存空闲";
-        inferFootEl.textContent = "在下方切换模型或生图工作流";
+        inferFootEl.textContent = "切换模型或生图";
       }
     }
 
@@ -549,12 +550,12 @@ function renderOverview(data) {
     const prefillNow = strataActive
       ? (lastPerf.prefill_tok_s ?? strata.last_request?.prefill_tok_s)
       : null;
-    $("strata-title").textContent = `Strata 推理性能 · ${strataActive ? (activeModeLabel || shortModeName) : "待机"}`;
+    $("strata-title").textContent = `Strata 性能 · ${strataActive ? (activeModeLabel || shortModeName) : "待机"}`;
     $("strata-decode-badge").textContent = `Decode ${decodeNow != null ? fmtNum(decodeNow) : "--"} tok/s`;
     $("strata-prefill-badge").textContent = `Prefill ${prefillNow != null ? fmtNum(prefillNow) : "--"} tok/s`;
     renderSpark("chart-ov-live", [
-      { label: "Decode (tok/s)", color: "#2563eb", unit: " tok/s", values: perfHist.map((x) => x.decode_tok_s) },
-      { label: "Prefill (tok/s)", color: "#71717a", unit: " tok/s", dashed: true, values: perfHist.map((x) => x.prefill_tok_s) },
+      { label: "Decode", color: "#2563eb", unit: " tok/s", values: perfHist.map((x) => x.decode_tok_s) },
+      { label: "Prefill", color: "#71717a", unit: " tok/s", dashed: true, values: perfHist.map((x) => x.prefill_tok_s) },
     ], 0, 100, "#2563eb", " tok/s", perfTimes, { hideLegend: true });
 
     // Host system cards (within the same 6-card row)
@@ -617,13 +618,13 @@ function renderOverview(data) {
     }
     $("pg-model-hint").textContent = (isLlmMode(mode) && strata.loaded)
       ? `模型就绪：${strata.model_id || MODE_LABELS[mode] || mode}`
-      : "对话模型未就绪（需在「调度总览」切换至 Strata 对话服务并加载）";
+      : "模型未就绪，请在调度总览加载";
     renderSnippet();
 
     const lineEl = $("recent-infer-line");
     if (isLlmMode(mode) && strata.last_request) {
       const r = strata.last_request;
-      lineEl.textContent = `最近推理: ${fmtClockTime(r.time)} · 输入 ${r.prompt_tokens} (缓存 ${r.reused_tokens}) · Prefill ${r.prefill_tok_s ?? "--"} t/s · 输出 ${r.output_tokens} · Decode ${r.decode_tok_s ?? "--"} t/s · 命中 ${r.hit_rate_pct}% · TTFT ${r.ttft_s}s`;
+      lineEl.textContent = `最近推理 ${fmtClockTime(r.time)} · Decode ${r.decode_tok_s ?? "--"} t/s · TTFT ${r.ttft_s ?? "--"}s`;
     } else if (mode === "comfyui" && comfy.reachable) {
       const qInfo = comfy.queue_running > 0 ? `正在生图 (${comfy.queue_running} 任务)` : `队列空闲 (待处理 ${comfy.queue_pending})`;
       const recent = comfy.recent_images && comfy.recent_images.length ? ` · 最近出图: ${comfy.recent_images[0]}` : "";
@@ -877,7 +878,7 @@ function renderMonitor() {
   const sysInfo = ov.system || {};
   const th = ov.thresholds || {};
   const titleEl = $("monitor-title");
-  if (titleEl) titleEl.textContent = `性能监控与历史遥测（${RANGE_LABELS[chartRange] || chartRange}）`;
+  if (titleEl) titleEl.textContent = "性能监控";
   $("monitor-samples").textContent = `${hist.length} 个采样点`;
 
   const csvBtn = $("btn-mon-export-csv");
@@ -1254,8 +1255,8 @@ function renderStrataOverview(strata, data) {
   if (!strata || !strata.reachable) {
     banner.className = "strata-live-banner";
     banner.textContent = isLlmMode(data.active_mode)
-      ? "Strata 服务尚未就绪 / 正在加载..."
-      : "Strata 对话模型未运行（在「调度总览」切换至 Strata 服务后可查看调优与实时推理）";
+      ? "Strata 正在加载"
+      : "Strata 未运行";
     $("strata-engine-info").innerHTML = "";
     $("strata-live-info").textContent = "--";
     $("strata-recent-table").innerHTML = "";
@@ -1268,9 +1269,9 @@ function renderStrataOverview(strata, data) {
   banner.className = "strata-live-banner" + (activeNow ? " active" : "");
   if (activeNow) {
     const gen = live.generated != null ? `${live.generated}/${live.max_tokens ?? "?"}` : "读取 Prompt 中";
-    banner.innerHTML = `<span class="summary-item"><span class="summary-dot"></span><span>正在推理（${esc(live.state)}${live.phase ? " · " + esc(live.phase) : ""}） · 已生成 ${esc(gen)} tokens · 速度 ${esc(String(live.tok_s ?? "--"))} tok/s · 已用时 ${esc(String(live.elapsed_s ?? "--"))}s · 排队 ${live.queued ?? 0}</span></span>`;
+    banner.innerHTML = `<span class="summary-item"><span class="summary-dot"></span><span>推理中 · ${esc(live.phase || live.state)} · ${esc(gen)} tokens</span></span>`;
   } else {
-    banner.innerHTML = `<span class="summary-item"><span class="summary-dot idle"></span><span>Strata 空闲（${esc(strata.model_id || MODE_LABELS[data.active_mode] || "LLM")} · 模型${strata.loaded ? "已加载" : "未加载"}） · 排队 ${live.queued ?? 0} · 投机解码 ${esc(eng.drafting || "--")}</span></span>`;
+    banner.innerHTML = `<span class="summary-item"><span class="summary-dot idle"></span><span>Strata · ${esc(strata.model_id || MODE_LABELS[data.active_mode] || "LLM")} · ${strata.loaded ? "已加载" : "未加载"}</span></span>`;
   }
   const liveParts = [];
   if (live.prompt_read != null && live.prompt_total != null) liveParts.push(`Prompt 读取 ${live.prompt_read}/${live.prompt_total}`);
@@ -1547,7 +1548,7 @@ function renderOverviewThumbs(totalCount = null) {
     meta.textContent = totalCount != null ? `共 ${totalCount} 项输出` : (ovRecentOutputs.length ? `最近 ${ovRecentOutputs.length} 项` : "暂无输出");
   }
   if (!ovRecentOutputs.length) {
-    grid.innerHTML = `<div class="ov-thumbs-empty">暂无已生成输出，ComfyUI 出图后将显示最近 3 项缩略图</div>`;
+    grid.innerHTML = `<div class="ov-thumbs-empty">暂无输出</div>`;
     return;
   }
   grid.innerHTML = ovRecentOutputs.map((it, idx) => {
@@ -1566,10 +1567,10 @@ function renderComfyProgress(comfy) {
     $("comfy-progress-detail").textContent = `节点 ${progress.node ?? "--"} · 步数 ${progress.value ?? "--"} / ${progress.max ?? "--"} · 进度 ${progress.pct}%`;
   } else if (comfy.queue_running > 0) {
     $("comfy-progress-bar").style.width = "0%";
-    $("comfy-progress-detail").textContent = "任务执行中（等待节点级进度事件）";
+    $("comfy-progress-detail").textContent = "任务执行中，等待进度事件";
   } else {
     $("comfy-progress-bar").style.width = "0%";
-    $("comfy-progress-detail").textContent = "当前无执行中的任务";
+    $("comfy-progress-detail").textContent = "无执行中任务";
   }
 }
 
@@ -1608,17 +1609,17 @@ function renderComfyJobs() {
   const ws = d.ws || (latestOverview?.comfyui?.ws) || {};
   const progress = (current && current.progress) || (ws.progress && (!current || ws.progress.prompt_id === current.id) ? ws.progress : null);
   if (current) {
-    $("comfy-current-status").textContent = `正在执行: ${String(current.id || "").slice(0, 8)}...`;
+    $("comfy-current-status").textContent = `执行中: ${String(current.id || "").slice(0, 8)}...`;
     if (progress && progress.pct != null) {
       $("comfy-progress-bar").style.width = `${Math.max(0, Math.min(100, progress.pct))}%`;
       $("comfy-progress-detail").textContent = `节点 ${progress.node ?? "--"} · 步数 ${progress.value ?? "--"} / ${progress.max ?? "--"} · 进度 ${progress.pct}%`;
     } else {
-      $("comfy-progress-detail").textContent = `任务 ${current.id} 执行中（未收到节点级进度事件；由 ComfyUI WebUI 提交的任务事件仅单播给提交端）`;
+      $("comfy-progress-detail").textContent = `任务 ${current.id} 执行中，等待进度事件`;
     }
   } else {
     $("comfy-current-status").textContent = d.reachable ? "队列空闲" : "ComfyUI 未运行";
     $("comfy-progress-bar").style.width = "0%";
-    $("comfy-progress-detail").textContent = d.reachable ? "当前无执行中的任务" : "ComfyUI 服务未启动";
+    $("comfy-progress-detail").textContent = d.reachable ? "无执行中任务" : "";
   }
   const jobs = d.jobs || [];
   const jobsWrap = $("ov-jobs-wrap");
@@ -1714,22 +1715,22 @@ function doSwitch(target, service = null) {
     return;
   }
 
-  let title = "确认切换模式";
-  let desc = `将切换至 ${labels[target] || target}。`;
+  let title = "切换模式";
+  let desc = `切换至 ${labels[target] || target}。`;
   if (target === "restart") {
-    title = "确认重启服务";
-    desc = `将重启 ${serviceNames[service] || service || "当前"} 服务，重启期间该服务不可用。`;
+    title = "重启服务";
+    desc = `重启 ${serviceNames[service] || service || "当前"}服务。`;
   } else if (target === "stop") {
-    title = "确认停止全部服务";
-    desc = "将停止 Strata 与 ComfyUI 并释放全部显存。";
+    title = "停止全部";
+    desc = "停止 Strata 与 ComfyUI，释放全部显存。";
   }
   if (busyParts.length > 0) {
-    desc += `\n注意：当前有推理/生图任务正在运行（${busyParts.join("；")}），切换将立即中断这些任务。`;
+    desc += `\n将中断：${busyParts.join("；")}`;
   }
   showConfirm({
     title,
     desc,
-    okLabel: "确认执行",
+    okLabel: target === "restart" ? "重启" : target === "stop" ? "停止全部" : "切换",
     onOk: () => doSwitchForce(target, service),
   });
 }
@@ -2728,19 +2729,18 @@ function renderModeCards() {
     const loaded = isLlmMode(target) ? Boolean(latestOverview?.strata?.loaded) : true;
     const stateCls = active ? (loaded ? "running" : "loading") : "";
     const stateText = active ? (loaded ? "运行中" : "加载中") : "待机";
-    const vramTxt = p.vram_est_mib ? `预估 ${(p.vram_est_mib / 1024).toFixed(1)} GiB` : "";
+    const vramTxt = p.vram_est_mib ? `约 ${(p.vram_est_mib / 1024).toFixed(1)} GiB` : "";
     const metaParts = [p.port ? `:${p.port}` : "", vramTxt].filter(Boolean).join(" · ");
     const openUrl = target === "comfyui" ? comfyUrl : `${strataBase}/`;
     const actionsHtml = active
       ? `<a class="btn-primary btn-sm" href="${esc(openUrl)}" target="_blank" rel="noopener">打开界面</a><button type="button" class="btn-ghost btn-sm" data-restart="${esc(target)}" ${busy ? "disabled" : ""}>重启</button>`
       : `<button type="button" class="btn-ghost btn-sm" data-switch-preset="${esc(p.id)}" ${busy ? "disabled" : ""}>切换</button>`;
     return `
-      <div class="mode-row mode-card ${active ? "active" : ""} ${busy ? "disabled" : ""}" data-preset="${esc(p.id)}" data-target="${esc(target)}">
+      <div class="mode-row mode-card ${active ? "active" : ""} ${busy ? "disabled" : ""}" data-preset="${esc(p.id)}" data-target="${esc(target)}" title="${esc(p.desc || "")}">
         <div class="mode-row-left">
           <div class="mode-icon-box">${presetIconSvg(target)}</div>
           <div class="mode-info">
             <div class="mode-name">${esc(p.title)}</div>
-            ${p.desc ? `<div class="mode-desc">${esc(p.desc)}</div>` : ""}
             ${metaParts ? `<div class="mode-meta mono">${esc(metaParts)}</div>` : ""}
           </div>
         </div>
@@ -2776,15 +2776,15 @@ function doSwitchPreset(presetId) {
     return;
   }
   let desc = sameTarget
-    ? `当前已运行 ${target}，切换至预设「${presetLabel(p)}」可能需要重启服务以应用参数。`
-    : `将切换至预设「${presetLabel(p)}」（${target}${p.strata_config_overrides ? "，将先应用 Strata 配置预设" : ""}）。`;
+    ? `当前为 ${target}，切换可能需要重启。`
+    : `切换至 ${presetLabel(p)}。`;
   if (busyParts.length > 0) {
-    desc += `\n注意：当前有推理/生图任务正在运行（${busyParts.join("；")}），切换将立即中断这些任务。`;
+    desc += `\n将中断：${busyParts.join("；")}`;
   }
   showConfirm({
-    title: "确认切换预设",
+    title: "切换预设",
     desc,
-    okLabel: "确认执行",
+    okLabel: sameTarget ? "重启" : "切换",
     onOk: () => doSwitchPresetForce(presetId),
   });
 }

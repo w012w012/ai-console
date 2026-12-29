@@ -52,7 +52,9 @@ cp .env.example .env
 | `COMFY_URL` | `http://127.0.0.1:8188` | 后端访问 ComfyUI API 与 `/ws` 的地址（端口也会自动同步给前端） |
 | `STRATA_PUBLIC_URL` | 空 | 可选：覆盖前端「打开」按钮和代码片段展示的 Strata 访问 URL（适合域名或反向代理场景） |
 | `COMFY_PUBLIC_URL` | 空 | 可选：覆盖前端「打开」按钮展示的 ComfyUI 访问 URL |
-| `STRATA_UNIT` | `strata-qwen4.service` | Strata 对应的 `systemd` 单元名称 |
+| `STRATA_UNIT` | `strata-qwen4.service` | Strata Qwen4 对应的 `systemd` 单元名称 |
+| `STRATA_GLIMMER_UNIT` | `strata-glimmer.service` | Strata Glimmer 对应的 `systemd` 单元名称 |
+| `STRATA_NEMOCHONK_UNIT` | `strata-nemochonk.service` | Strata NemoChonk 对应的 `systemd` 单元名称 |
 | `COMFY_UNIT` | `comfyui.service` | ComfyUI 对应的 `systemd` 单元名称 |
 | `AI_CONSOLE_UNIT` | `ai-console.service` | 控制台自身的 `systemd` 单元名称（用于日志中心筛选） |
 
@@ -75,7 +77,7 @@ cp .env.example .env
 | `AI_CONSOLE_NET_IFACE` | 空（自动选最高流量物理网卡） | 监控上下行速率的网卡名（如 `eth0`、`eno1`、`enp5s0`、`wlan0`） |
 | `HISTORY_MAX` | `90` | 内存实时曲线点数（配合默认 2 秒采样 = 最近 3 分钟） |
 | `SAMPLE_INTERVAL_S` | `2.0` | 后台遥测采样周期（秒），建议保持 `1.5` ~ `5.0` |
-| `VRAM_FREE_WARN_MIB` | `512` | Strata 活跃且驱动可用显存低于该值时告警（MiB） |
+| `VRAM_FREE_WARN_MIB` | `512` | 显存余量提示阈值（MiB）：Strata 活跃且驱动可用显存低于该值时，仅记录到事件历史与 `ai-console` 日志，不作为界面红色告警或错误提示 |
 | `GPU_TEMP_WARN_C` | `78` | GPU 温度告警阈值（°C） |
 | `DISK_FREE_WARN_GIB` | `50` | 监控挂载点可用空间告警阈值（GiB） |
 | `SWAP_USED_WARN_MIB` | `512` | Swap 已用空间超过该值时告警（MiB） |
@@ -192,9 +194,9 @@ cp .env.example .env
 
 字段说明：
 - `id`：预设唯一标识（不可重复）。
-- `target`：`"comfyui"` 或 `"qwen4"`（决定后端互斥启停逻辑对应 `COMFY_UNIT` 或 `STRATA_UNIT`）。
+- `target`：`"comfyui"`、`"qwen4"`、`"glimmer"` 或 `"nemochonk"`（决定后端互斥启停逻辑对应的服务单元）。
 - `service_unit` / `port` / `health_url` / `vram_est_mib` / `icon`：卡片展示信息与参考端口。
-- `strata_config_overrides`（可选）：仅当 `target` 为 `"qwen4"` 时生效；点击该卡片时控制台会自动对比并在必要时通过 `/api/strata/config` 下发参数后重启应用。
+- `strata_config_overrides`（可选）：对任一 Strata 目标（`qwen4` / `glimmer` / `nemochonk`）生效；点击该卡片时控制台会自动对比并在必要时通过 `/api/strata/config` 下发参数后重启应用。
 
 ---
 

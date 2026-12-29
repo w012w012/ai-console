@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 
 import config
+import mock_state
 
 
 async def run_chat(
@@ -35,9 +36,16 @@ async def run_chat(
         for _ in range(tokens):
             tokens_acc += 1
             await asyncio.sleep(0.01)
+        mock_model = (
+            "nemochonk-nano-95b-uncensored (mock)"
+            if mock_state.active_mode == "nemochonk"
+            else "muse-glimmer-1.5-30b (mock)"
+            if mock_state.active_mode == "glimmer"
+            else "qwen4-35b-a3b (mock)"
+        )
         return {
             "ok": True,
-            "model": "qwen4-35b-a3b (mock)",
+            "model": mock_model,
             "text": text,
             "reasoning": "",
             "ttft_s": 0.35,
@@ -56,7 +64,7 @@ async def run_chat(
                 model = hr.json().get("model")
     except Exception:
         model = None
-    model = model or "qwen4"
+    model = model or "local-llm"
 
     if image_data_url:
         content: Any = [

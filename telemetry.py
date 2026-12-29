@@ -66,8 +66,9 @@ _THROTTLE_BITS: dict[int, str] = {
     0x80: "hw_power_brake_slowdown",
     0x100: "display_clock_setting",
 }
-#: Throttle reason bits that indicate thermal / power throttling (not idle).
-_THROTTLE_WARN_BITS = {0x4, 0x8, 0x20, 0x40, 0x80}
+#: Throttle reason bits that indicate abnormal thermal / hardware throttling
+#: (excludes gpu_idle 0x1 and normal GPU Boost sw_power_cap 0x4).
+_THROTTLE_WARN_BITS = {0x8, 0x20, 0x40, 0x80}
 
 
 def _decode_throttle_reasons(raw: str) -> tuple[list[str], list[str]]:
@@ -578,12 +579,18 @@ def _collect_services_sync() -> dict[str, str]:
         mode = mock_state.active_mode
         return {
             "strata_qwen4": "active" if mode == "qwen4" else "inactive",
+            "strata_glimmer": "active" if mode == "glimmer" else "inactive",
+            "strata_nemochonk": "active" if mode == "nemochonk" else "inactive",
             "comfyui": "active" if mode == "comfyui" else "inactive",
         }
     rc_q, st_q = _run_sync(["systemctl", "is-active", config.STRATA_UNIT])
+    rc_g, st_g = _run_sync(["systemctl", "is-active", config.STRATA_GLIMMER_UNIT])
+    rc_n, st_n = _run_sync(["systemctl", "is-active", config.STRATA_NEMOCHONK_UNIT])
     rc_c, st_c = _run_sync(["systemctl", "is-active", config.COMFY_UNIT])
     return {
         "strata_qwen4": st_q or ("active" if rc_q == 0 else "inactive"),
+        "strata_glimmer": st_g or ("active" if rc_g == 0 else "inactive"),
+        "strata_nemochonk": st_n or ("active" if rc_n == 0 else "inactive"),
         "comfyui": st_c or ("active" if rc_c == 0 else "inactive"),
     }
 
@@ -614,15 +621,24 @@ def _mock_strata() -> dict[str, Any]:
             "duration_s": round(15.8 + i * 1.2, 1),
             "finish": "stop",
         })
+    is_glimmer = mock_state.active_mode == "glimmer"
+    is_nemochonk = mock_state.active_mode == "nemochonk"
     return {
         "reachable": True,
         "loaded": bool(mock_state.strata_loaded),
-        "model_id": "qwen4-35b-a3b-ud-q4_k_m (mock)",
-        "max_context": 524288,
+        "model_id": (
+            "nemochonk-nano-95b-uncensored (mock)"
+            if is_nemochonk
+            else "muse-glimmer-1.5-30b (mock)"
+            if is_glimmer
+            else "qwen4-35b-a3b-ud-q4_k_m (mock)"
+        ),
+        "max_context": 262144,
         "images_supported": True,
-        "engine_version": "0.1.94",
-        "kv_type": "int8",
-        "mtp_spec": 3,
+        "vision_device": "gpu" if is_glimmer else "cpu",
+        "engine_version": "0.1.96" if is_nemochonk else "0.1.94",
+        "kv_type": "bf16" if is_nemochonk else "q8_0" if is_glimmer else "int8",
+        "mtp_spec": 0 if is_nemochonk else 8 if is_glimmer else 3,
         "prefill_cap": 8192,
         "live_state": "generating" if busy else "idle",
         "live_phase": "decode" if busy else None,
@@ -639,19 +655,35 @@ def _mock_strata() -> dict[str, Any]:
             "duration_s": 15.8,
             "finish": "stop",
         },
-        "engine": {
-            "expert_slots": 8351,
-            "experts": 10240,
-            "expert_cache_mib": 15629,
-            "vram_free_mib": 667,
-            "conversation_cache_mib": 11008,
-            "conversation_cache_slots": 4,
-            "pcie_frac": "0.25",
-            "drafting": "mtp",
-            "spec": 12,
-            "arena_mib": 19216,
-            "kv": "int8",
-        },
+        "engine": (
+            {
+                "arch": "nemochonk",
+                "vram_free_mib": 400,
+                "drafting": "off",
+                "kv": "bf16",
+            }
+            if is_nemochonk
+            else {
+                "vram_free_mib": 3040,
+                "drafting": "dflash2",
+                "spec": 8,
+                "kv": "q8_0",
+            }
+            if is_glimmer
+            else {
+                "expert_slots": 8351,
+                "experts": 10240,
+                "expert_cache_mib": 15629,
+                "vram_free_mib": 667,
+                "conversation_cache_mib": 11008,
+                "conversation_cache_slots": 4,
+                "pcie_frac": "0.25",
+                "drafting": "mtp",
+                "spec": 12,
+                "arena_mib": 19216,
+                "kv": "int8",
+            }
+        ),
         "live": {
             "state": live_state,
             "queued": 0,
@@ -700,9 +732,42 @@ def _mock_comfy() -> dict[str, Any]:
     }
 
 
+def _read_strata_vision_device(arch: str | None = None, model_id: str | None = None) -> str:
+    """Read active vision mode (`gpu` or `cpu`) from the matching Strata run config."""
+    a_low = str(arch or "").lower()
+    m_low = str(model_id or "").lower()
+    is_nemochonk = "nemochonk" in a_low or "nemochonk" in m_low
+    is_glimmer = "glimmer" in a_low or "glimmer" in m_low or "muse" in a_low
+    cfg_path = (
+        config.STRATA_NEMOCHONK_CONFIG_PATH
+        if is_nemochonk
+        else config.STRATA_GLIMMER_CONFIG_PATH
+        if is_glimmer
+        else config.STRATA_CONFIG_PATH
+    )
+    try:
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    except Exception:
+        return "cpu"
+    args = [str(a) for a in (cfg.get("args") or [])]
+    for i, tok in enumerate(args[:-1]):
+        if tok == "--vision-mode" and args[i + 1].lower() in ("cpu", "gpu"):
+            return args[i + 1].lower()
+    for key in ("nemochonk_vision_device", "glimmer_vision_device", "vision_device"):
+        val = str(cfg.get(key) or "").strip().lower()
+        if val in ("cpu", "gpu"):
+            return val
+    vision = cfg.get("vision")
+    if isinstance(vision, dict):
+        val = str(vision.get("device") or vision.get("mode") or "").strip().lower()
+        if val in ("cpu", "gpu"):
+            return val
+    return "cpu"
+
+
 async def _probe_strata() -> dict[str, Any]:
     if config.MOCK:
-        if mock_state.active_mode != "qwen4":
+        if mock_state.active_mode not in ("qwen4", "glimmer", "nemochonk"):
             return {"reachable": False}
         return _mock_strata()
     client = get_client()
@@ -775,7 +840,14 @@ async def _probe_strata() -> dict[str, Any]:
                 "finish": r.get("finish"),
             })
 
+        kv_display = eng.get("kv")
+        if not kv_display and eng.get("kv_global"):
+            kv_display = f"{eng.get('kv_global')} (swa:{eng.get('kv_swa')})" if eng.get("kv_swa") else eng.get("kv_global")
+        if not kv_display and str(eng.get("arch") or "").lower() == "nemochonk":
+            kv_display = "bf16 (elastic)"
+
         engine_detail = {
+            "arch": eng.get("arch"),
             "expert_slots": eng.get("expert_slots"),
             "experts": eng.get("experts"),
             "expert_cache_mib": eng.get("expert_cache_mib"),
@@ -786,7 +858,9 @@ async def _probe_strata() -> dict[str, Any]:
             "drafting": eng.get("drafting"),
             "spec": eng.get("spec"),
             "arena_mib": eng.get("arena_mib"),
-            "kv": eng.get("kv"),
+            "kv": kv_display,
+            "kv_global": eng.get("kv_global"),
+            "kv_swa": eng.get("kv_swa"),
         }
         live_detail = {
             "state": live.get("state") or "idle",
@@ -808,8 +882,9 @@ async def _probe_strata() -> dict[str, Any]:
             "model_id": health.get("model"),
             "max_context": health.get("max_context"),
             "images_supported": bool(health.get("images")),
+            "vision_device": _read_strata_vision_device(eng.get("arch"), health.get("model")),
             "engine_version": eng.get("version") or "0.1.94",
-            "kv_type": eng.get("kv") or "int8",
+            "kv_type": kv_display or "int8",
             "mtp_spec": eng.get("mtp_max"),
             "prefill_cap": eng.get("prefill_cap"),
             "live_state": live.get("state") or "idle",
@@ -880,12 +955,20 @@ async def collect_overview(record_history: bool = False) -> dict[str, Any]:
     if gpu_info.get("available"):
         gpu_info["processes"] = gpu_procs
 
-    if services["strata_qwen4"] == "active" and services["comfyui"] == "active":
+    active_targets = [
+        name
+        for name, key in (
+            ("qwen4", "strata_qwen4"),
+            ("glimmer", "strata_glimmer"),
+            ("nemochonk", "strata_nemochonk"),
+            ("comfyui", "comfyui"),
+        )
+        if services.get(key) == "active"
+    ]
+    if len(active_targets) > 1:
         active_mode = "conflict"
-    elif services["strata_qwen4"] == "active":
-        active_mode = "qwen4"
-    elif services["comfyui"] == "active":
-        active_mode = "comfyui"
+    elif len(active_targets) == 1:
+        active_mode = active_targets[0]
     else:
         active_mode = "stopped"
 
@@ -984,6 +1067,14 @@ def collect_logs_sync(unit: str, lines: int = 150, query: str = "") -> dict[str,
                 "Dec 28 09:12:44 ai-host strata[4213]: request done prompt=1024 out=512 decode=33.2tok/s",
                 "Dec 28 09:13:02 ai-host strata[4213]: idle, experts cached 18.1 GiB",
             ],
+            "strata-glimmer": [
+                "Dec 28 15:20:01 ai-host systemd[1]: Started Strata Glimmer 1.5 30B server.",
+                "Dec 28 15:20:15 ai-host strata-glimmer[5120]: ready: ctx=262144 kv=q8_0 dflash=on draft_k=8 vision=gpu",
+            ],
+            "strata-nemochonk": [
+                "Dec 29 09:30:01 ai-host systemd[1]: Started Strata NemoChonk 95B server.",
+                "Dec 29 09:30:22 ai-host strata-nemochonk[6120]: ready: ctx=262144 tier=hybrid vision=cpu",
+            ],
             "strata-engine": [
                 "[engine] prefill 1024 tokens in 425ms (2410 tok/s)",
                 "[engine] MTP speculative: 3 offered / 2 accepted",
@@ -1014,9 +1105,24 @@ def collect_logs_sync(unit: str, lines: int = 150, query: str = "") -> dict[str,
 
     if unit == "strata-qwen4":
         cmd = ["journalctl", "-u", config.STRATA_UNIT, "-n", str(lines), "--no-pager"]
+    elif unit == "strata-glimmer":
+        cmd = ["journalctl", "-u", config.STRATA_GLIMMER_UNIT, "-n", str(lines), "--no-pager"]
+    elif unit == "strata-nemochonk":
+        cmd = ["journalctl", "-u", config.STRATA_NEMOCHONK_UNIT, "-n", str(lines), "--no-pager"]
     elif unit == "strata-engine":
-        log_path = config.STRATA_LOG_PATH
-        if log_path.is_file():
+        rc_n, st_n = _run_sync(["systemctl", "is-active", config.STRATA_NEMOCHONK_UNIT])
+        rc_g, st_g = _run_sync(["systemctl", "is-active", config.STRATA_GLIMMER_UNIT])
+        nemo_active = (st_n or ("active" if rc_n == 0 else "inactive")) == "active"
+        glimmer_active = (st_g or ("active" if rc_g == 0 else "inactive")) == "active"
+        candidates = (
+            [config.STRATA_NEMOCHONK_LOG_PATH, config.STRATA_LOG_PATH, config.STRATA_GLIMMER_LOG_PATH]
+            if nemo_active
+            else [config.STRATA_GLIMMER_LOG_PATH, config.STRATA_LOG_PATH, config.STRATA_NEMOCHONK_LOG_PATH]
+            if glimmer_active
+            else [config.STRATA_LOG_PATH, config.STRATA_GLIMMER_LOG_PATH, config.STRATA_NEMOCHONK_LOG_PATH]
+        )
+        log_path = next((p for p in candidates if p.is_file()), None)
+        if log_path is not None:
             raw = log_path.read_text(errors="replace").splitlines()[-lines:]
             if query:
                 q_low = query.lower()
@@ -1074,12 +1180,8 @@ def _dir_size_bytes(directory: Path, names: tuple[str, ...] | None = None) -> in
 
 
 def _load_strata_referenced_paths() -> set[str]:
-    """Parse the live Strata config JSON and collect every path it references."""
+    """Parse configured Strata JSON files (Qwen4 + Glimmer + NemoChonk) and collect referenced paths."""
     refs: set[str] = set()
-    try:
-        cfg = json.loads(config.STRATA_CONFIG_PATH.read_text())
-    except Exception:
-        return refs
 
     def _collect(value: Any) -> None:
         if isinstance(value, str):
@@ -1092,20 +1194,22 @@ def _load_strata_referenced_paths() -> set[str]:
             for v in value:
                 _collect(v)
 
-    _collect(cfg.get("args", []))
-    _collect(cfg.get("args_written", []))
-    _collect(cfg.get("tokenizer"))
-    _collect(cfg.get("log"))
-    _collect(cfg.get("cwd"))
-    vision = cfg.get("vision")
-    if isinstance(vision, dict):
-        for key in ("exe", "mmproj", "model"):
-            v = vision.get(key)
-            if isinstance(v, str) and v.startswith("/"):
-                refs.add(v)
-    mtp = cfg.get("qwen4_mtp")
-    if isinstance(mtp, str) and mtp.startswith("/"):
-        refs.add(mtp)
+    for cfg_path in (config.STRATA_CONFIG_PATH, config.STRATA_GLIMMER_CONFIG_PATH, config.STRATA_NEMOCHONK_CONFIG_PATH):
+        try:
+            cfg = json.loads(cfg_path.read_text())
+        except Exception:
+            continue
+        _collect(cfg.get("args", []))
+        _collect(cfg.get("args_written", []))
+        _collect(cfg.get("tokenizer"))
+        _collect(cfg.get("log"))
+        _collect(cfg.get("cwd"))
+        vision = cfg.get("vision")
+        if isinstance(vision, dict):
+            for key in ("exe", "mmproj", "model"):
+                _collect(vision.get(key))
+        for key in ("qwen4_mtp", "glimmer_draft", "glimmer_mmproj", "nemochonk_vision", "nemochonk_dmtp5"):
+            _collect(cfg.get(key))
     return refs
 
 
@@ -1178,19 +1282,30 @@ def _collect_disk_usage_sync() -> dict[str, Any]:
     }
 
 
-def _resolve_strata_model_dir(referenced: set[str]) -> Path | None:
+def _resolve_strata_model_dirs(referenced: set[str]) -> list[Path]:
     if config.STRATA_MODEL_DIR and config.STRATA_MODEL_DIR.is_dir():
-        return config.STRATA_MODEL_DIR
+        return [config.STRATA_MODEL_DIR]
+    dirs: list[Path] = []
+    seen: set[Path] = set()
+
+    def _add(path: Path) -> None:
+        try:
+            key = path.resolve()
+        except OSError:
+            key = path
+        if path.is_dir() and key not in seen:
+            seen.add(key)
+            dirs.append(path)
+
     for ref in sorted(referenced):
         p = Path(ref)
         if p.suffix.lower() in (".gguf", ".safetensors", ".bin") and p.parent.is_dir():
-            return p.parent
+            _add(p.parent)
     models_root = HOME / "Strata-data/models"
     if models_root.is_dir():
-        subs = sorted(d for d in models_root.iterdir() if d.is_dir())
-        if subs:
-            return subs[0]
-    return None
+        for sub in sorted(d for d in models_root.iterdir() if d.is_dir()):
+            _add(sub)
+    return dirs
 
 
 def _resolve_strata_engine_dir() -> Path | None:
@@ -1217,23 +1332,33 @@ def collect_inventory_sync() -> dict[str, Any]:
         return f"{base_note} · 未在当前配置引用（可评估清理）" if base_note else "未在当前配置引用（可评估清理）"
 
     qwen_files: list[dict[str, Any]] = []
-    qwen_dir = _resolve_strata_model_dir(referenced)
+    model_dirs = _resolve_strata_model_dirs(referenced)
 
-    def _strata_file_meta(fname: str) -> tuple[str, str]:
+    glimmer_vis_label = _read_strata_vision_device("muse-glimmer", "glimmer").upper()
+    nemo_vis_label = _read_strata_vision_device("nemochonk", "nemochonk").upper()
+
+    def _strata_file_meta(dir_name: str, fname: str) -> tuple[str, str]:
         low = fname.lower()
-        if "mmproj" in low:
-            return "视觉编码器 (CPU)", "支持图文理解"
+        dlow = dir_name.lower()
+        is_nemo = "nemochonk" in dlow or "nemochonk" in low
+        is_glimmer = "glimmer" in dlow or "glimmer" in low
+        tag = "[NemoChonk] " if is_nemo else "[Glimmer] " if is_glimmer else "[Qwen4] " if ("qwen" in dlow or "qwen" in low) else ""
+        if "dflash" in low:
+            return f"{tag}DFlash-2 投机草稿模型", "投机加速"
+        if "mmproj" in low or ("vision" in low and low.endswith(".strata")):
+            vis_dev = nemo_vis_label if is_nemo else glimmer_vis_label if is_glimmer else "CPU"
+            return f"{tag}视觉编码器 ({vis_dev})", "支持图文理解"
         if "expert-profile" in low:
-            return "MoE 专家热度分布", ""
+            return f"{tag}MoE 专家热度分布", ""
         if "ple" in low or "00002-of-00002" in low:
-            return "PLE / 辅助分片权重", "高精度复用"
+            return f"{tag}PLE / 辅助分片权重", "高精度复用"
         if "00001-of-00002" in low:
-            return "主权重分片 1/2", ""
+            return f"{tag}主权重分片 1/2", ""
         if "trunk" in low or low.endswith(".gguf"):
-            return "Strata 主模型权重", "量化主干"
-        return "模型附件", ""
+            return f"{tag}Strata 主模型权重", "量化主干"
+        return f"{tag}模型附件", ""
 
-    if qwen_dir and qwen_dir.is_dir():
+    for qwen_dir in model_dirs:
         for p in sorted(qwen_dir.iterdir()):
             if _is_marker_file(p):
                 continue
@@ -1243,14 +1368,14 @@ def collect_inventory_sync() -> dict[str, Any]:
                     qwen_files.append({
                         "name": f"{p.name}/",
                         "path": str(p),
-                        "role": "MTP 投机解码头",
+                        "role": "[Qwen4] MTP 投机解码头",
                         "size_bytes": total,
                         "notes": _mounted_note("experts.bin + dense.bin", p),
                     })
                 continue
             if not p.is_file():
                 continue
-            role, note = _strata_file_meta(p.name)
+            role, note = _strata_file_meta(qwen_dir.name, p.name)
             entry = _file_entry(p, role, _mounted_note(note, p))
             if entry:
                 qwen_files.append(entry)

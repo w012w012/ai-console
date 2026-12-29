@@ -19,3 +19,11 @@ tests/__pycache__/
 data/telemetry.db
 data/telemetry.db-*
 data/mock-comfy/.ai-console-trash/
+
+# Project-local AI agent skills & Impeccable artifacts
+.agent/
+.agents/
+.claude/
+.codex/
+.dsh/
+.impeccable/

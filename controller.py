@@ -23,7 +23,7 @@ import comfy_ws
 import config
 import mock_state
 
-TargetMode = Literal["qwen4", "comfyui", "stop", "restart"]
+TargetMode = Literal["qwen4", "glimmer", "nemochonk", "comfyui", "stop", "restart"]
 
 _switch_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = weakref.WeakKeyDictionary()
 _transition_state: dict[str, str | float | bool] = {
@@ -36,14 +36,30 @@ _transition_state: dict[str, str | float | bool] = {
     "last_target": "",
 }
 
-_UNIT_BY_TARGET = {
-    "qwen4": config.STRATA_UNIT,
-    "comfyui": config.COMFY_UNIT,
+_TARGET_DISPLAY = {
+    "qwen4": ("Strata Qwen4 对话与推理模式", config.STRATA_URL),
+    "glimmer": ("Strata Glimmer 1.5 30B 对话与编码模式", config.STRATA_URL),
+    "nemochonk": ("Strata NemoChonk 95B 深度推理模式", config.STRATA_URL),
+    "comfyui": ("ComfyUI 生图与视频模式", config.COMFY_URL),
 }
-_HEALTH_URL_BY_TARGET = {
-    "qwen4": f"{config.STRATA_URL}/health",
-    "comfyui": f"{config.COMFY_URL}/api/system_stats",
-}
+
+
+def _units_map() -> dict[str, str]:
+    return {
+        "qwen4": config.STRATA_UNIT,
+        "glimmer": config.STRATA_GLIMMER_UNIT,
+        "nemochonk": config.STRATA_NEMOCHONK_UNIT,
+        "comfyui": config.COMFY_UNIT,
+    }
+
+
+def _health_map() -> dict[str, tuple[str, float]]:
+    return {
+        "qwen4": (f"{config.STRATA_URL}/health", 150.0),
+        "glimmer": (f"{config.STRATA_URL}/health", 150.0),
+        "nemochonk": (f"{config.STRATA_URL}/health", 240.0),
+        "comfyui": (f"{config.COMFY_URL}/api/system_stats", 90.0),
+    }
 
 
 def _get_switch_lock() -> asyncio.Lock:
@@ -138,18 +154,19 @@ async def _gpu_compute_apps() -> list[tuple[int, int]]:
     return apps
 
 
-async def _wait_gpu_released(unit: str, timeout_s: float = 20.0, idle_mib: int = 1024) -> bool:
-    """Wait until ``unit`` is inactive and GPU compute memory is released.
+async def _wait_gpu_released(units: str | list[str] | tuple[str, ...], timeout_s: float = 20.0, idle_mib: int = 1024) -> bool:
+    """Wait until ``units`` are inactive and GPU compute memory is released.
 
     Returns True when released, False on timeout (caller proceeds anyway).
     """
     if config.MOCK:
         await asyncio.sleep(0.3)
         return True
+    unit_list = [units] if isinstance(units, str) else list(units)
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
-        state = await _systemctl_is_active(unit)
-        if state in ("active", "activating", "deactivating", "reloading"):
+        states = await asyncio.gather(*(_systemctl_is_active(u) for u in unit_list))
+        if any(s in ("active", "activating", "deactivating", "reloading") for s in states):
             await asyncio.sleep(1.0)
             continue
         apps = await _gpu_compute_apps()
@@ -194,20 +211,18 @@ async def _wait_http(url: str, timeout_s: float = 120.0, unit: str = "") -> None
 
 
 def _resolve_restart_unit(service: str | None) -> str:
-    if service in _UNIT_BY_TARGET:
-        return _UNIT_BY_TARGET[service]
+    units = _units_map()
+    if service in units:
+        return units[service]
     raise ValueError(f"未知重启目标: {service}")
 
 
 async def _active_unit_async() -> str | None:
-    """Return the unit of whichever service is currently active (None if both/neither)."""
-    q = await _systemctl_is_active(config.STRATA_UNIT)
-    c = await _systemctl_is_active(config.COMFY_UNIT)
-    if q == "active" and c != "active":
-        return config.STRATA_UNIT
-    if c == "active" and q != "active":
-        return config.COMFY_UNIT
-    return None
+    """Return the unit when a single managed GPU service is active, else None."""
+    units = list(_units_map().values())
+    states = await asyncio.gather(*(_systemctl_is_active(u) for u in units))
+    active = [u for u, st in zip(units, states) if st == "active"]
+    return active[0] if len(active) == 1 else None
 
 
 async def switch_mode(target: TargetMode, service: str | None = None) -> dict[str, str | bool]:
@@ -215,6 +230,8 @@ async def switch_mode(target: TargetMode, service: str | None = None) -> dict[st
     if lock.locked():
         raise BlockingIOError("已有模型切换操作正在进行，请稍候")
 
+    units = _units_map()
+    health_map = _health_map()
     async with lock:
         _transition_state.update({
             "switching": True,
@@ -226,50 +243,42 @@ async def switch_mode(target: TargetMode, service: str | None = None) -> dict[st
         try:
             if target == "stop":
                 _set_message("正在停止全部模型服务...")
-                await asyncio.gather(
-                    _run_sudo_systemctl("stop", config.STRATA_UNIT),
-                    _run_sudo_systemctl("stop", config.COMFY_UNIT),
-                )
+                await asyncio.gather(*(_run_sudo_systemctl("stop", u) for u in units.values()))
                 result = {"ok": True, "mode": "stopped", "detail": "已停止全部 GPU 模型服务，显存已释放"}
                 if config.MOCK:
                     mock_state.active_mode = "stopped"
             elif target == "restart":
                 unit = _resolve_restart_unit(service) if service else await _active_unit_async()
                 if not unit:
-                    raise RuntimeError("restart 需要指定目标服务（qwen4/comfyui），且当前没有单独运行的服务")
-                name = "qwen4" if unit == config.STRATA_UNIT else "comfyui"
+                    raise RuntimeError("restart 需要指定目标服务（qwen4/glimmer/nemochonk/comfyui），且当前没有单独运行的服务")
+                name = next((k for k, u in units.items() if u == unit), service or "qwen4")
+                health_url, timeout_s = health_map[name]
                 _set_message(f"正在重启 {name} 服务 ({unit})...")
                 await _run_sudo_systemctl("restart", unit)
                 _set_message(f"等待 {name} 服务就绪...")
-                await _wait_http(_HEALTH_URL_BY_TARGET[name], timeout_s=150.0 if name == "qwen4" else 90.0, unit=unit)
+                await _wait_http(health_url, timeout_s=timeout_s, unit=unit)
                 if name == "comfyui":
                     comfy_ws.poke()
                 result = {"ok": True, "mode": name, "detail": f"已重启 {name} 服务"}
                 if config.MOCK:
                     mock_state.active_mode = name
-            elif target == "comfyui":
-                _set_message("正在停止 Qwen4 并释放显存...")
-                await _run_sudo_systemctl("stop", config.STRATA_UNIT)
-                await _wait_gpu_released(config.STRATA_UNIT)
-                _set_message("正在启动 ComfyUI 生图服务...")
-                await _run_sudo_systemctl("start", config.COMFY_UNIT)
-                _set_message("等待 ComfyUI API 就绪...")
-                await _wait_http(f"{config.COMFY_URL}/api/system_stats", timeout_s=90.0, unit=config.COMFY_UNIT)
-                comfy_ws.poke()
-                result = {"ok": True, "mode": "comfyui", "detail": f"已切换至 ComfyUI 生图与视频模式 ({config.COMFY_URL})"}
+            elif target in units:
+                peers = [u for k, u in units.items() if k != target]
+                target_unit = units[target]
+                health_url, timeout_s = health_map[target]
+                label, url_hint = _TARGET_DISPLAY.get(target, (target, ""))
+                _set_message(f"正在停止其他模型服务并释放显存...")
+                await asyncio.gather(*(_run_sudo_systemctl("stop", u) for u in peers))
+                await _wait_gpu_released(peers)
+                _set_message(f"正在启动 {label} ({target_unit})...")
+                await _run_sudo_systemctl("start", target_unit)
+                _set_message(f"等待 {target} 服务就绪...")
+                await _wait_http(health_url, timeout_s=timeout_s, unit=target_unit)
+                if target == "comfyui":
+                    comfy_ws.poke()
+                result = {"ok": True, "mode": target, "detail": f"已切换至{label} ({url_hint})"}
                 if config.MOCK:
-                    mock_state.active_mode = "comfyui"
-            elif target == "qwen4":
-                _set_message("正在停止 ComfyUI 并释放显存...")
-                await _run_sudo_systemctl("stop", config.COMFY_UNIT)
-                await _wait_gpu_released(config.COMFY_UNIT)
-                _set_message("正在启动 Strata LLM 服务并加载模型权重...")
-                await _run_sudo_systemctl("start", config.STRATA_UNIT)
-                _set_message("等待模型加载完毕...")
-                await _wait_http(f"{config.STRATA_URL}/health", timeout_s=150.0, unit=config.STRATA_UNIT)
-                result = {"ok": True, "mode": "qwen4", "detail": f"已切换至 Strata 对话与推理模式 ({config.STRATA_URL})"}
-                if config.MOCK:
-                    mock_state.active_mode = "qwen4"
+                    mock_state.active_mode = target
             else:
                 raise ValueError(f"未知目标模式: {target}")
 

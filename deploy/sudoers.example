@@ -8,6 +8,12 @@ ubuntu ALL=(root) NOPASSWD: \
   /usr/bin/systemctl start strata-qwen4.service, \
   /usr/bin/systemctl stop strata-qwen4.service, \
   /usr/bin/systemctl restart strata-qwen4.service, \
+  /usr/bin/systemctl start strata-glimmer.service, \
+  /usr/bin/systemctl stop strata-glimmer.service, \
+  /usr/bin/systemctl restart strata-glimmer.service, \
+  /usr/bin/systemctl start strata-nemochonk.service, \
+  /usr/bin/systemctl stop strata-nemochonk.service, \
+  /usr/bin/systemctl restart strata-nemochonk.service, \
   /usr/bin/systemctl start comfyui.service, \
   /usr/bin/systemctl stop comfyui.service, \
   /usr/bin/systemctl restart comfyui.service, \

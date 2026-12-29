@@ -1,0 +1,21 @@
+[Unit]
+Description=Strata NemoChonk-Nano-95B server (Web UI + OpenAI / Anthropic Compatible API)
+After=network-online.target
+Wants=network-online.target
+Conflicts=comfyui.service strata-qwen4.service strata-glimmer.service
+
+[Service]
+LimitMEMLOCK=infinity
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/Strata/terminal
+Environment=STRATA_NO_AUTO_UPDATE=1
+# 如需通过局域网 IP / 主机名访问，请将本机地址追加到 STRATA_ALLOWED_HOSTS（逗号分隔）
+Environment=STRATA_ALLOWED_HOSTS=localhost,127.0.0.1
+ExecStart=/home/ubuntu/Strata/terminal/.venv/bin/python /home/ubuntu/Strata/terminal/serve/server.py --engine strata --config /home/ubuntu/Strata/terminal/strata-nemochonk-abiray-iq3_xxs.json --host 0.0.0.0 --port 8080 --no-api-key
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

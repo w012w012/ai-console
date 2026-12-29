@@ -14,6 +14,10 @@ import config
 
 def _derive_target(unit: str) -> str:
     low = (unit or "").lower()
+    if "nemochonk" in low:
+        return "nemochonk"
+    if "glimmer" in low or "muse" in low:
+        return "glimmer"
     if "strata" in low or "qwen" in low:
         return "qwen4"
     if "comfy" in low:
@@ -38,7 +42,7 @@ def load_presets() -> dict[str, Any]:
             continue
         unit = str(item.get("service_unit") or "").strip()
         target = str(item.get("target") or _derive_target(unit))
-        if not unit or target not in ("qwen4", "comfyui"):
+        if not unit or target not in ("qwen4", "glimmer", "nemochonk", "comfyui"):
             continue
         seen.add(pid)
         overrides = item.get("strata_config_overrides")

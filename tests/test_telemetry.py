@@ -10,9 +10,14 @@ def test_decode_throttle_reasons():
     from telemetry import _decode_throttle_reasons
 
     all_reasons, warn = _decode_throttle_reasons("0x0000000000000424")
-    assert "sw_power_cap" in warn and "sw_thermal_slowdown" in warn
+    assert "sw_thermal_slowdown" in warn
+    assert "sw_power_cap" not in warn
     assert "gpu_idle" not in warn
     assert "sw_power_cap" in all_reasons
+
+    # Pure GPU Boost sw_power_cap (0x4) should stay informational only
+    all_pwr, warn_pwr = _decode_throttle_reasons("0x4")
+    assert all_pwr == ["sw_power_cap"] and warn_pwr == []
 
     all_idle, warn_idle = _decode_throttle_reasons("0x1")
     assert all_idle == ["gpu_idle"] and warn_idle == []
@@ -40,8 +45,22 @@ def test_gpu_parse_mock_nvidia_smi(monkeypatch):
     assert data["vram_free_mib"] == 6528
     assert data["fan_pct"] == 45
     assert data["pstate"] == "P2"
-    assert data["throttle_active"] is True
-    assert "sw_power_cap" in data["throttle_reasons"]
+    assert data["throttle_active"] is False
+    assert data["throttle_reasons"] == []
+    assert "sw_power_cap" in data["throttle_reasons_all"]
+
+    # Abnormal thermal/HW slowdown bit still triggers throttle_active
+    thermal_line = (
+        "0, NVIDIA GeForce RTX 2080 Ti, 84, 240.0, 250, 280, 95, 60, "
+        "16000, 22528, 1500, 7001, 4, 16, 620.73.04, 85, P2, 6528, "
+        "0x0000000000000024"
+    )
+    monkeypatch.setattr(telemetry, "_GPU_FIELD_CACHE", None)
+    monkeypatch.setattr(telemetry, "_run_sync", lambda cmd, timeout=3.0: (0, thermal_line))
+    data_thermal = telemetry._collect_gpu_sync()
+    assert data_thermal["throttle_active"] is True
+    assert data_thermal["throttle_reasons"] == ["sw_thermal_slowdown"]
+    assert "sw_power_cap" in data_thermal["throttle_reasons_all"]
 
 
 def test_gpu_fallback_without_event_reason_field(monkeypatch):
@@ -127,6 +146,57 @@ def test_probe_strata_parses_metrics(monkeypatch):
     assert req["pcie_share_pct"] == 12.5
     assert req["ttft_s"] == 0.42
     assert data["last_request"]["mtp_accept_pct"] == 64.0
+
+    # Also verify Glimmer /metrics (kv_global + kv_swa + dflash2 without MoE fields)
+    metrics_g = {
+        "engine": {
+            "version": "0.1.94", "arch": "muse-glimmer", "kv_global": "q4_1", "kv_swa": "fp16",
+            "drafting": "dflash2",
+        },
+        "live": {"state": "idle", "queued": 0},
+        "requests": [],
+    }
+    class FakeClientG:
+        async def get(self, url, **kwargs):
+            if url.endswith("/health"):
+                return httpx.Response(200, json={"loaded": True, "model": "glimmer-sc117", "max_context": 131072, "images": True})
+            return httpx.Response(200, json=metrics_g)
+
+    monkeypatch.setattr(telemetry, "get_client", lambda: FakeClientG())
+    gdata = asyncio.run(telemetry._probe_strata())
+    assert gdata["kv_type"] == "q4_1 (swa:fp16)"
+    assert gdata["engine"]["drafting"] == "dflash2"
+    assert gdata["engine"]["arch"] == "muse-glimmer"
+    assert gdata["vision_device"] in ("cpu", "gpu")
+
+    # Verify vision device detection from Glimmer run config (--vision-mode gpu)
+    import tempfile, json
+    from pathlib import Path
+    with tempfile.TemporaryDirectory() as td:
+        tmp_g = Path(td) / "glimmer.json"
+        tmp_g.write_text(json.dumps({"args": ["--vision-mode", "gpu"], "glimmer_vision_device": "gpu"}), encoding="utf-8")
+        monkeypatch.setattr(config, "STRATA_GLIMMER_CONFIG_PATH", tmp_g)
+        gdata_gpu = asyncio.run(telemetry._probe_strata())
+        assert gdata_gpu["vision_device"] == "gpu"
+
+    metrics_n = {
+        "engine": {
+            "version": "ncx-serve-0", "arch": "nemochonk",
+            "expert_slots": 7956, "experts": 14336, "drafting": "off",
+        },
+        "live": {"state": "idle", "queued": 0},
+        "requests": [],
+    }
+    class FakeClientN:
+        async def get(self, url, **kwargs):
+            if url.endswith("/health"):
+                return httpx.Response(200, json={"loaded": True, "model": "nemochonk-abiray", "max_context": 262144, "images": True})
+            return httpx.Response(200, json=metrics_n)
+
+    monkeypatch.setattr(telemetry, "get_client", lambda: FakeClientN())
+    ndata = asyncio.run(telemetry._probe_strata())
+    assert ndata["kv_type"] == "bf16 (elastic)"
+    assert ndata["engine"]["expert_slots"] == 7956
 
 
 def test_inventory_marker_helpers(tmp_path):
@@ -272,3 +342,60 @@ def test_generic_hardware_detection_and_dotenv(tmp_path, monkeypatch):
     assert os.environ.get("FOO_TEST") == "bar_val"
     assert os.environ.get("ALREADY_SET") == "keep_me"
 
+
+def test_inventory_scans_multiple_strata_model_dirs(tmp_path, monkeypatch):
+    import json
+    import config
+    import telemetry
+
+    monkeypatch.setattr(config, "MOCK", False)
+    home = tmp_path / "home"
+    q_dir = home / "Strata-data/models/qwen4-35b-a3b"
+    g_dir = home / "Strata-data/models/glimmer"
+    n_dir = home / "Strata-data/models/nemochonk"
+    q_dir.mkdir(parents=True)
+    g_dir.mkdir(parents=True)
+    n_dir.mkdir(parents=True)
+    (q_dir / "trunk.gguf").write_bytes(b"q" * 16)
+    (g_dir / "Muse-Glimmer-1.5-30B-abliterated-UD-Q4_K_XL.gguf").write_bytes(b"g" * 32)
+    (g_dir / "dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf").write_bytes(b"d" * 8)
+    (g_dir / "mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf").write_bytes(b"m" * 12)
+    (n_dir / "NemoChonk-Nano-95B-A7B-Preview-Uncensored-GSQ-RCO-IQ3_XXS.gguf").write_bytes(b"n" * 24)
+    (n_dir / "NemoChonk-Nano-95B-A7B-Vision.strata").write_bytes(b"v" * 10)
+
+    q_cfg = tmp_path / "strata-qwen4.json"
+    g_cfg = tmp_path / "strata-glimmer.json"
+    n_cfg = tmp_path / "strata-nemochonk.json"
+    q_cfg.write_text(json.dumps({"args": ["--native", str(q_dir / "trunk.gguf")]}), encoding="utf-8")
+    g_cfg.write_text(json.dumps({
+        "args": ["--model", str(g_dir / "Muse-Glimmer-1.5-30B-abliterated-UD-Q4_K_XL.gguf"), "--vision-mode", "gpu"],
+        "glimmer_draft": str(g_dir / "dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf"),
+        "glimmer_mmproj": str(g_dir / "mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf"),
+        "glimmer_vision_device": "gpu",
+    }), encoding="utf-8")
+    n_cfg.write_text(json.dumps({
+        "args": ["--model", str(n_dir / "NemoChonk-Nano-95B-A7B-Preview-Uncensored-GSQ-RCO-IQ3_XXS.gguf"), "--vision-mode", "cpu"],
+        "nemochonk_vision": str(n_dir / "NemoChonk-Nano-95B-A7B-Vision.strata"),
+        "nemochonk_vision_device": "cpu",
+    }), encoding="utf-8")
+
+    monkeypatch.setattr(telemetry, "HOME", home)
+    monkeypatch.setattr(config, "HOME", home)
+    monkeypatch.setattr(config, "STRATA_MODEL_DIR", None)
+    monkeypatch.setattr(config, "STRATA_ENGINE_DIR", None)
+    monkeypatch.setattr(config, "STRATA_CONFIG_PATH", q_cfg)
+    monkeypatch.setattr(config, "STRATA_GLIMMER_CONFIG_PATH", g_cfg)
+    monkeypatch.setattr(config, "STRATA_NEMOCHONK_CONFIG_PATH", n_cfg)
+    monkeypatch.setattr(config, "COMFY_BASE_DIR", tmp_path / "ComfyUI")
+    monkeypatch.setattr(config, "DISK_MOUNT", "/")
+
+    inv = telemetry.collect_inventory_sync()
+    names = {f["name"]: f for f in inv["qwen4_files"]}
+    assert "trunk.gguf" in names and "当前已挂载" in names["trunk.gguf"]["notes"]
+    assert "Muse-Glimmer-1.5-30B-abliterated-UD-Q4_K_XL.gguf" in names
+    assert "[Glimmer]" in names["dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf"]["role"]
+    assert "当前已挂载" in names["dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf"]["notes"]
+    assert names["mmproj-Muse-Glimmer-1.5-30B-Q8_0.gguf"]["role"] == "[Glimmer] 视觉编码器 (GPU)"
+    assert "NemoChonk-Nano-95B-A7B-Preview-Uncensored-GSQ-RCO-IQ3_XXS.gguf" in names
+    assert "[NemoChonk]" in names["NemoChonk-Nano-95B-A7B-Preview-Uncensored-GSQ-RCO-IQ3_XXS.gguf"]["role"]
+    assert names["NemoChonk-Nano-95B-A7B-Vision.strata"]["role"] == "[NemoChonk] 视觉编码器 (CPU)"

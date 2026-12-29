@@ -70,16 +70,21 @@ def _env_bool(name: str, default: bool = False) -> bool:
     return raw in ("1", "true", "yes", "on")
 
 
-def _auto_detect_strata_config(home: Path) -> Path:
-    default = home / "Strata/terminal/strata.json"
+def _auto_detect_strata_config(
+    home: Path,
+    pattern: str = "strata-qwen4*.json",
+    fallback_pattern: str = "strata-*.json",
+    default_name: str = "strata.json",
+) -> Path:
+    default = home / "Strata/terminal" / default_name
     term_dir = home / "Strata/terminal"
     if term_dir.is_dir():
-        candidates = sorted(term_dir.glob("strata-*.json"))
-        if candidates:
-            return candidates[0]
-        any_json = sorted(term_dir.glob("*.json"))
-        if any_json:
-            return any_json[0]
+        for pat in (pattern, fallback_pattern, "*.json"):
+            if not pat:
+                continue
+            candidates = sorted(term_dir.glob(pat))
+            if candidates:
+                return candidates[0]
     return default
 
 
@@ -97,6 +102,8 @@ STRATA_PUBLIC_URL = _env_str("STRATA_PUBLIC_URL", "").rstrip("/")
 COMFY_PUBLIC_URL = _env_str("COMFY_PUBLIC_URL", "").rstrip("/")
 
 STRATA_UNIT = _env_str("STRATA_UNIT", "strata-qwen4.service")
+STRATA_GLIMMER_UNIT = _env_str("STRATA_GLIMMER_UNIT", "strata-glimmer.service")
+STRATA_NEMOCHONK_UNIT = _env_str("STRATA_NEMOCHONK_UNIT", "strata-nemochonk.service")
 COMFY_UNIT = _env_str("COMFY_UNIT", "comfyui.service")
 CONSOLE_UNIT = _env_str("AI_CONSOLE_UNIT", "ai-console.service")
 
@@ -109,6 +116,34 @@ STRATA_LOG_PATH = (
     Path(_strata_log_env)
     if _strata_log_env
     else STRATA_CONFIG_PATH.with_suffix(".log")
+)
+
+_glimmer_cfg_env = os.environ.get("STRATA_GLIMMER_CONFIG_PATH", "").strip()
+STRATA_GLIMMER_CONFIG_PATH = (
+    Path(_glimmer_cfg_env)
+    if _glimmer_cfg_env
+    else _auto_detect_strata_config(HOME, "strata-glimmer*.json", "", "strata-glimmer-sc117-ud-q4_k_xl.json")
+)
+
+_glimmer_log_env = os.environ.get("STRATA_GLIMMER_LOG_PATH", "").strip()
+STRATA_GLIMMER_LOG_PATH = (
+    Path(_glimmer_log_env)
+    if _glimmer_log_env
+    else STRATA_GLIMMER_CONFIG_PATH.with_suffix(".log")
+)
+
+_nemochonk_cfg_env = os.environ.get("STRATA_NEMOCHONK_CONFIG_PATH", "").strip()
+STRATA_NEMOCHONK_CONFIG_PATH = (
+    Path(_nemochonk_cfg_env)
+    if _nemochonk_cfg_env
+    else _auto_detect_strata_config(HOME, "strata-nemochonk*.json", "", "strata-nemochonk-abiray-iq3_xxs.json")
+)
+
+_nemochonk_log_env = os.environ.get("STRATA_NEMOCHONK_LOG_PATH", "").strip()
+STRATA_NEMOCHONK_LOG_PATH = (
+    Path(_nemochonk_log_env)
+    if _nemochonk_log_env
+    else STRATA_NEMOCHONK_CONFIG_PATH.with_suffix(".log")
 )
 
 #: Optional Strata model / engine directories for inventory view (empty = auto-discover).

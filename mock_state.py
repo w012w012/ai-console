@@ -1,7 +1,7 @@
 """Shared simulated state for ``AI_CONSOLE_MOCK=1`` mode."""
 from __future__ import annotations
 
-#: Current simulated service mode: "qwen4" | "comfyui" | "stopped".
+#: Current simulated service mode: "qwen4" | "glimmer" | "comfyui" | "stopped".
 active_mode = "qwen4"
 
 #: Simulated Strata config overrides (key -> value) persisted during MOCK runs.

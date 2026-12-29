@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import json
+import logging
 import os
 import re
 import signal
@@ -33,6 +34,7 @@ import storage
 import telemetry
 
 STATIC_DIR = Path(__file__).parent / "static"
+_logger = logging.getLogger("ai_console.alerts")
 _sampler_task: asyncio.Task | None = None
 _latest_snapshot: dict | None = None
 _latest_tick: dict | None = None
@@ -254,7 +256,7 @@ async def _record_workload_telemetry(snap: dict[str, Any], *, is_initial: bool =
         if strata_active and gpu.get("vram_free_mib") is not None and gpu["vram_free_mib"] < config.VRAM_FREE_WARN_MIB:
             alerts_to_log.append((
                 "vram_low",
-                f"显存余量告警: 仅剩 {gpu['vram_free_mib']} MiB (< {config.VRAM_FREE_WARN_MIB} MiB)",
+                f"显存余量偏低提示: 仅剩 {gpu['vram_free_mib']} MiB (< {config.VRAM_FREE_WARN_MIB} MiB)",
                 f"mode={mode}",
             ))
         if gpu.get("available") and (gpu.get("temp_c") or 0) >= config.GPU_TEMP_WARN_C:
@@ -282,6 +284,16 @@ async def _record_workload_telemetry(snap: dict[str, Any], *, is_initial: bool =
                 _last_alert_event_at[key] = now
                 try:
                     await asyncio.to_thread(storage.record_workload_event, "alert", title, mode, detail, now)
+                except Exception:
+                    pass
+                # Log to the ai-console journal as well.  Low VRAM headroom is
+                # informational only (the model can still run normally), so it
+                # is recorded in logs/events rather than shown as a UI alert.
+                try:
+                    if key == "vram_low":
+                        _logger.warning("显存余量提示（仅记录，不作为界面告警）: %s (%s)", title, detail)
+                    else:
+                        _logger.warning("%s (%s)", title, detail)
                 except Exception:
                     pass
 
@@ -339,7 +351,7 @@ async def _idle_watcher(stop: asyncio.Event | None = None) -> None:
                 minutes = 30
             snap = _latest_snapshot or {}
             mode = snap.get("active_mode")
-            if mode not in ("qwen4", "comfyui"):
+            if mode not in ("qwen4", "glimmer", "nemochonk", "comfyui"):
                 _touch_activity()
                 continue
             strata = snap.get("strata") or {}
@@ -450,8 +462,8 @@ app = FastAPI(title="AI Workstation Console", version="1.0.0", lifespan=lifespan
 
 
 class ModeRequest(BaseModel):
-    target: Literal["qwen4", "comfyui", "stop", "restart"] | None = None
-    service: Literal["qwen4", "comfyui"] | None = None
+    target: Literal["qwen4", "glimmer", "nemochonk", "comfyui", "stop", "restart"] | None = None
+    service: Literal["qwen4", "glimmer", "nemochonk", "comfyui"] | None = None
     preset_id: str | None = Field(default=None, max_length=80)
 
 
@@ -591,6 +603,25 @@ class SecurityMiddleware:
                     )
                     await resp(scope, receive, send)
                     return
+        if path == "/" or path.startswith("/static/"):
+            # Browsers must revalidate the HTML/JS/CSS so UI fixes take effect
+            # immediately instead of running stale cached assets.
+            async def _send_no_cache(message):
+                if message.get("type") == "http.response.start":
+                    headers = [
+                        (k, v) for k, v in message.get("headers", [])
+                        if k.lower() not in (b"cache-control", b"pragma", b"expires")
+                    ]
+                    headers.extend([
+                        (b"cache-control", b"no-cache, no-store, must-revalidate"),
+                        (b"pragma", b"no-cache"),
+                        (b"expires", b"0"),
+                    ])
+                    message = {**message, "headers": headers}
+                await send(message)
+
+            await self.app(scope, receive, _send_no_cache)
+            return
         await self.app(scope, receive, send)
 
 
@@ -606,7 +637,7 @@ async def _cleanup_comfy_history(deleted_items: list[dict]) -> None:
         return
     try:
         client = telemetry.get_client()
-        r = await client.get(f"{telemetry.COMFY_URL}/history?max_items=200", timeout=1.5)
+        r = await client.get(f"{telemetry.COMFY_URL}/api/history?max_items=200", timeout=1.5)
         if r.status_code != 200:
             return
         hist = r.json()
@@ -636,7 +667,7 @@ async def _cleanup_comfy_history(deleted_items: list[dict]) -> None:
             if matched:
                 to_remove.append(prompt_id)
         if to_remove:
-            await client.post(f"{telemetry.COMFY_URL}/history", json={"delete": to_remove}, timeout=1.5)
+            await client.post(f"{telemetry.COMFY_URL}/api/history", json={"delete": to_remove}, timeout=1.5)
     except Exception:
         pass
 
@@ -761,8 +792,12 @@ def _norm_preset_value(key: str, value: Any) -> Any:
     return value
 
 
+_LLM_TARGETS = ("qwen4", "glimmer", "nemochonk")
+_ALL_TARGETS = ("qwen4", "glimmer", "nemochonk", "comfyui")
+
+
 async def _active_preset_id(data: dict[str, Any], active_mode: str | None) -> str | None:
-    if active_mode not in ("qwen4", "comfyui"):
+    if active_mode not in _ALL_TARGETS:
         return None
     candidates = [p for p in data.get("presets", []) if p.get("target") == active_mode]
     if not candidates:
@@ -796,12 +831,12 @@ async def _switch_to_preset(preset: dict[str, Any]) -> dict[str, Any]:
     active_mode = mock_state.active_mode if config.MOCK else (_latest_snapshot or {}).get("active_mode")
     if active_mode == "stopped" and config.MOCK:
         active_mode = "stopped"
-    if target == "qwen4" and overrides:
-        # Ensure Strata is running before calling :8080/config (avoids 502 when coming from comfyui/stopped).
+    if target in _LLM_TARGETS and overrides:
+        # Ensure Strata is running before calling :8080/config (avoids 502 when coming from another mode).
         started_now = None
-        if active_mode != "qwen4":
-            started_now = await controller.switch_mode("qwen4")
-            active_mode = "qwen4"
+        if active_mode != target:
+            started_now = await controller.switch_mode(target)
+            active_mode = target
         cfg = await strata_client.get_config()
         values = {k.get("key"): k.get("value") for k in cfg.get("keys", []) if isinstance(k, dict)}
         needs_change = any(
@@ -810,11 +845,11 @@ async def _switch_to_preset(preset: dict[str, Any]) -> dict[str, Any]:
         )
         if needs_change:
             await strata_client.set_config(overrides)
-            result = await controller.switch_mode("restart", "qwen4")
+            result = await controller.switch_mode("restart", target)
             return {**result, "preset_id": preset["id"], "applied_overrides": overrides}
         if started_now is not None:
             return {**started_now, "preset_id": preset["id"]}
-        return {"ok": True, "mode": "qwen4", "preset_id": preset["id"], "detail": f"已是预设 {preset['id']} 档位，无需切换"}
+        return {"ok": True, "mode": target, "preset_id": preset["id"], "detail": f"已是预设 {preset['id']} 档位，无需切换"}
     if active_mode == target:
         return {"ok": True, "mode": target, "preset_id": preset["id"], "detail": f"已是预设 {preset['id']} 档位，无需切换"}
     result = await controller.switch_mode(target)
@@ -1021,7 +1056,7 @@ async def _collect_comfy_jobs(limit: int = 15) -> dict[str, Any]:
     try:
         jobs_r, queue_r = await asyncio.gather(
             client.get(f"{config.COMFY_URL}/api/jobs?limit={limit}", timeout=4.0),
-            client.get(f"{config.COMFY_URL}/queue", timeout=4.0),
+            client.get(f"{config.COMFY_URL}/api/queue", timeout=4.0),
             return_exceptions=True,
         )
     except Exception as exc:
@@ -1104,13 +1139,13 @@ async def get_comfyui_jobs(limit: int = Query(default=15, ge=1, le=50)):
 @app.post("/api/comfyui/interrupt")
 async def post_comfyui_interrupt():
     _touch_activity()
-    return await _comfy_post("/interrupt", {})
+    return await _comfy_post("/api/interrupt", {})
 
 
 @app.post("/api/comfyui/queue/clear")
 async def post_comfyui_queue_clear():
     _touch_activity()
-    return await _comfy_post("/queue", {"clear": True})
+    return await _comfy_post("/api/queue", {"clear": True})
 
 
 @app.post("/api/comfyui/jobs/{job_id}/cancel")
@@ -1123,7 +1158,7 @@ async def post_comfyui_job_cancel(job_id: str):
 
 @app.get("/api/logs")
 async def get_logs(
-    unit: Literal["strata-qwen4", "strata-engine", "comfyui", "kernel", "ai-console"] = "strata-qwen4",
+    unit: Literal["strata-qwen4", "strata-glimmer", "strata-nemochonk", "strata-engine", "comfyui", "kernel", "ai-console"] = "strata-qwen4",
     lines: int = Query(default=150, ge=20, le=500),
     q: str = Query(default="", max_length=120),
 ):

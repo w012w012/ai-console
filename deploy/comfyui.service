@@ -1,0 +1,18 @@
+[Unit]
+Description=ComfyUI image generation server (Qwen-Image 2.1 Turbo + MiniMax H3, Turing FP16 patched)
+After=network-online.target
+Wants=network-online.target
+Conflicts=strata-qwen4.service strata-glimmer.service strata-nemochonk.service
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/ComfyUI
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/ubuntu/ComfyUI/.venv/bin/python /home/ubuntu/ComfyUI/main.py --listen 0.0.0.0 --port 8188 --fp32-vae --disable-pinned-memory --disable-cuda-malloc --reserve-vram 1.5
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

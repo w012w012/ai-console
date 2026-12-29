@@ -65,6 +65,43 @@ def test_mode_returns_500_when_startup_fails(client, monkeypatch):
     assert body["ok"] is False and "服务启动失败" in body["error"]
 
 
+def test_switch_mode_three_way_peers(monkeypatch):
+    import controller
+
+    monkeypatch.setattr(controller.config, "MOCK", False)
+    calls = []
+
+    async def fake_sudo(action, unit):
+        calls.append((action, unit))
+
+    async def fake_wait_gpu(units, timeout_s=20.0, idle_mib=1024):
+        calls.append(("wait_gpu", tuple(units)))
+        return True
+
+    async def fake_wait_http(url, timeout_s=120.0, unit=""):
+        calls.append(("wait_http", url, unit))
+
+    monkeypatch.setattr(controller, "_run_sudo_systemctl", fake_sudo)
+    monkeypatch.setattr(controller, "_wait_gpu_released", fake_wait_gpu)
+    monkeypatch.setattr(controller, "_wait_http", fake_wait_http)
+
+    res = asyncio.run(controller.switch_mode("glimmer"))
+    assert res["ok"] is True and res["mode"] == "glimmer"
+    stopped = {c[1] for c in calls if c[0] == "stop"}
+    assert stopped == {"strata-qwen4.service", "strata-nemochonk.service", "comfyui.service"}
+    assert ("start", "strata-glimmer.service") in calls
+    assert any(c[0] == "wait_http" and c[2] == "strata-glimmer.service" for c in calls)
+
+    calls.clear()
+    res = asyncio.run(controller.switch_mode("nemochonk"))
+    assert res["ok"] is True and res["mode"] == "nemochonk"
+    stopped = {c[1] for c in calls if c[0] == "stop"}
+    assert stopped == {"strata-qwen4.service", "strata-glimmer.service", "comfyui.service"}
+    assert ("start", "strata-nemochonk.service") in calls
+    assert any(c[0] == "wait_http" and c[2] == "strata-nemochonk.service" for c in calls)
+
+
+
 def test_sse_generator_init_tick_and_shutdown():
     import app as app_module
 

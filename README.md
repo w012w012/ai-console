@@ -57,6 +57,9 @@ ai-console/
 └── deploy/
     ├── ai-console.service   # 控制台 systemd 单元模板
     ├── strata-qwen4.service # Strata systemd 单元参考模板
+    ├── strata-glimmer.service # Strata Glimmer 单元参考模板
+    ├── strata-nemochonk.service # Strata NemoChonk 单元参考模板
+    ├── comfyui.service      # ComfyUI 单元参考模板
     ├── sudoers.example      # 最小权限免密 systemctl 规则示例
     └── sync-to-server.sh    # 远程同步与重启脚本
 ```
@@ -118,7 +121,7 @@ pytest -q
 | 历史 | GET | `/api/history?range=3m\|1h\|6h\|24h\|7d\|30d` | 3m 内存实时，1h~24h `15s` 表，7d~30d `5m` 表，附区间汇总 |
 | 任务记录 | GET | `/api/monitor/workloads?range=...&limit=100` | Strata 推理、ComfyUI 任务、模式/告警事件及 DB 留存状态 |
 | 导出 | GET | `/api/history/export?range=...&format=csv\|json` | 导出指定时间范围遥测数据 |
-| 调度 | POST / GET | `/api/mode` / `/api/presets` | 切换模型模式/预设，支持 `qwen4`/`comfyui`/`stop`/`restart` |
+| 调度 | POST / GET | `/api/mode` / `/api/presets` | 切换模型模式/预设，支持 `qwen4`/`glimmer`/`nemochonk`/`comfyui`/`stop`/`restart` 与 `preset_id` |
 | Strata | GET / POST | `/api/strata/config` `/settings` `/vram` | 参数调优（白名单）、采样默认值与热卸载/加载 |
 | ComfyUI | GET / POST | `/api/comfyui/jobs` `/interrupt` `/queue/clear` | 任务列表、节点 WS 进度、中断与清空队列 |
 | 工作流 | GET / POST | `/api/workflows` `/file` `/upload` `/save` `/rename` `/delete` | ComfyUI JSON 工作流全生命周期管理 |

@@ -29,7 +29,7 @@ def test_presets_and_mode_validation(client, tmp_path, monkeypatch):
     assert r.status_code == 200
     d = r.json()
     ids = [p["id"] for p in d["presets"]]
-    assert ids == ["comfyui", "qwen4"]
+    assert ids == ["comfyui", "qwen4", "glimmer", "nemochonk"]
     assert d["active_preset_id"] == "qwen4"
 
     assert client.post("/api/mode", json={}).status_code == 400
@@ -38,10 +38,24 @@ def test_presets_and_mode_validation(client, tmp_path, monkeypatch):
     r = client.post("/api/mode", json={"preset_id": "qwen4"})
     assert r.status_code == 200 and r.json()["ok"] is True
 
-    # Switching between ComfyUI and Qwen4 via presets.
+    # Switching between ComfyUI, Glimmer, NemoChonk and Qwen4 via presets.
     r = client.post("/api/mode", json={"preset_id": "comfyui"})
     assert r.status_code == 200 and r.json()["mode"] == "comfyui"
     assert client.get("/api/presets").json()["active_preset_id"] == "comfyui"
+
+    r = client.post("/api/mode", json={"preset_id": "glimmer"})
+    assert r.status_code == 200 and r.json()["mode"] == "glimmer"
+    assert client.get("/api/presets").json()["active_preset_id"] == "glimmer"
+    assert client.get("/api/overview").json()["strata"]["model_id"] == "muse-glimmer-1.5-30b (mock)"
+    gl_logs = client.get("/api/logs", params={"unit": "strata-glimmer", "lines": 50})
+    assert gl_logs.status_code == 200 and len(gl_logs.json()["lines"]) >= 1
+
+    r = client.post("/api/mode", json={"preset_id": "nemochonk"})
+    assert r.status_code == 200 and r.json()["mode"] == "nemochonk"
+    assert client.get("/api/presets").json()["active_preset_id"] == "nemochonk"
+    assert client.get("/api/overview").json()["strata"]["model_id"] == "nemochonk-nano-95b-uncensored (mock)"
+    nc_logs = client.get("/api/logs", params={"unit": "strata-nemochonk", "lines": 50})
+    assert nc_logs.status_code == 200 and len(nc_logs.json()["lines"]) >= 1
 
     r = client.post("/api/mode", json={"preset_id": "qwen4"})
     assert r.status_code == 200 and r.json()["mode"] == "qwen4"
@@ -154,6 +168,55 @@ def test_comfyui_jobs_and_controls_mock(client):
     mock_state.active_mode = "qwen4"
     d2 = client.get("/api/comfyui/jobs").json()
     assert d2["reachable"] is False
+
+
+def test_comfyui_routes_use_api_prefix(client, monkeypatch):
+    import asyncio
+    import httpx
+    import app as app_module
+    import config
+    import telemetry
+
+    called_urls: list[tuple[str, str]] = []
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, **kwargs):
+            called_urls.append(("GET", url))
+            if "/api/jobs" in url:
+                return httpx.Response(200, json={"jobs": []})
+            if "/api/queue" in url:
+                return httpx.Response(200, json={"queue_running": [], "queue_pending": []})
+            if "/api/history" in url:
+                return httpx.Response(200, json={"p1": {"outputs": {"9": {"images": [{"filename": "a.png", "subfolder": "", "type": "output"}]}}}})
+            return httpx.Response(404)
+
+        async def post(self, url, **kwargs):
+            called_urls.append(("POST", url))
+            return httpx.Response(200, json={"ok": True})
+
+    fake = FakeClient()
+    monkeypatch.setattr(config, "MOCK", False)
+    monkeypatch.setattr(telemetry, "get_client", lambda: fake)
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: fake)
+
+    assert client.get("/api/comfyui/jobs").status_code == 200
+    assert client.post("/api/comfyui/interrupt").status_code == 200
+    assert client.post("/api/comfyui/queue/clear").status_code == 200
+    asyncio.run(app_module._cleanup_comfy_history([{"scope": "output", "path": "a.png"}]))
+
+    paths = [(m, "/" + u.split("://", 1)[1].split("/", 1)[1]) for m, u in called_urls]
+    assert ("GET", "/api/jobs?limit=15") in paths
+    assert ("GET", "/api/queue") in paths
+    assert ("POST", "/api/interrupt") in paths
+    assert ("POST", "/api/queue") in paths
+    assert ("GET", "/api/history?max_items=200") in paths
+    assert ("POST", "/api/history") in paths
 
 
 def test_playground_mock(client):
@@ -447,3 +510,83 @@ def test_full_monitor_history_workloads_and_export(client):
     jd = json_resp.json()
     assert jd["range"] == "7d" and jd["count"] >= 1
 
+
+def test_low_vram_logged_as_notice_while_hard_alerts_still_alert(caplog, monkeypatch):
+    """Low VRAM headroom is persisted/logged only; real faults remain alerts."""
+    import asyncio
+    import logging
+
+    import app as app_module
+    import storage
+
+    recorded: list[dict] = []
+
+    def fake_record(kind, title, mode, detail, ts=None):
+        recorded.append({"kind": kind, "title": title, "mode": mode, "detail": detail})
+
+    monkeypatch.setattr(storage, "record_workload_event", fake_record)
+    monkeypatch.setattr(app_module, "_last_alert_event_at", {})
+    monkeypatch.setattr(app_module, "_recorded_mode", "nemochonk")
+    monkeypatch.setattr(app_module, "_last_comfy_sync_at", 0.0)
+    monkeypatch.setattr(app_module, "_prev_comfy_q_total", 0)
+
+    def make_snap(temp_c: float = 22.0, throttle: bool = False) -> dict:
+        return {
+            "active_mode": "nemochonk",
+            "strata": {"loaded": True, "live_state": "idle", "recent_requests": []},
+            "comfyui": {"reachable": False, "queue_running": 0, "queue_pending": 0},
+            "gpu": {
+                "available": True, "vram_free_mib": 120, "temp_c": temp_c,
+                "throttle_active": throttle,
+                "throttle_reasons": ["hw_thermal_slowdown"] if throttle else [],
+                "power_w": 20.0,
+            },
+            "system": {"swap": {"used_bytes": 0}, "ram": {"pct": 50.0}},
+        }
+
+    with caplog.at_level(logging.WARNING, logger="ai_console.alerts"):
+        # Low VRAM while model is healthy: recorded once (300s dedupe),
+        # message is a notice, not a UI-level error.
+        asyncio.run(app_module._record_workload_telemetry(make_snap(), is_initial=False))
+        asyncio.run(app_module._record_workload_telemetry(make_snap(), is_initial=False))
+        assert len(recorded) == 1
+        assert recorded[0]["kind"] == "alert"
+        assert "显存余量偏低提示" in recorded[0]["title"]
+
+        msgs = [r.getMessage() for r in caplog.records if r.name == "ai_console.alerts"]
+        assert len(msgs) == 1 and "显存余量提示" in msgs[0] and "不作为界面告警" in msgs[0]
+
+        # Genuine thermal/throttle faults must still be recorded as alerts and logged.
+        asyncio.run(app_module._record_workload_telemetry(make_snap(temp_c=85.0, throttle=True), is_initial=False))
+
+    titles = [r["title"] for r in recorded]
+    assert any("GPU 高温告警" in t for t in titles)
+    assert any("GPU 限频事件" in t for t in titles)
+    msgs = [r.getMessage() for r in caplog.records if r.name == "ai_console.alerts"]
+    assert any("GPU 高温告警" in m for m in msgs)
+    assert any("GPU 限频事件" in m for m in msgs)
+
+
+def test_ui_assets_are_cache_busted_and_vram_nagging_is_gone(client):
+    """HTML/JS/CSS must revalidate so fixes reach browsers immediately."""
+    home = client.get("/")
+    assert home.status_code == 200
+    assert "no-store" in home.headers.get("cache-control", "")
+    assert "/static/app.js?v=" in home.text
+    assert "/static/styles.css?v=" in home.text
+
+    js = client.get("/static/app.js")
+    assert js.status_code == 200
+    assert "no-store" in js.headers.get("cache-control", "")
+    body = js.text
+    for forbidden in (
+        "显存紧绷",
+        "余量警戒",
+        "存在回落系统内存掉速风险",
+        "一键设 vram_reserve_mib",
+    ):
+        assert forbidden not in body
+    # Genuine hardware faults still raise visible alerts.
+    assert "GPU 温度" in body and "GPU 出现热/硬件限频" in body
+    css = client.get("/static/styles.css")
+    assert css.status_code == 200 and "no-store" in css.headers.get("cache-control", "")

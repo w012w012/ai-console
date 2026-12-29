@@ -13,13 +13,36 @@
     },
     {
       "id": "qwen4",
-      "title": "LLM 本地对话与接口 (Strata)",
-      "desc": "Strata 推理引擎 · OpenAI / Anthropic 兼容 API",
+      "title": "Qwen4-35B-A3B 对话与推理 (Strata)",
+      "desc": "MoE 3B 激活 · UD-Q4_K_M-Abliterated · 256K 上下文",
       "service_unit": "strata-qwen4.service",
       "target": "qwen4",
       "port": 8080,
       "health_url": "http://127.0.0.1:8080/health",
+      "vram_est_mib": 21400,
       "icon": "🤖"
+    },
+    {
+      "id": "glimmer",
+      "title": "Glimmer 1.5 30B (SC117 UD-Q4_K_XL)",
+      "desc": "Dense 30B Abliterated · DFlash-2 (k=8) + GPU 视觉 · 256K 上下文 · q8_0 KV",
+      "service_unit": "strata-glimmer.service",
+      "target": "glimmer",
+      "port": 8080,
+      "health_url": "http://127.0.0.1:8080/health",
+      "vram_est_mib": 19000,
+      "icon": "✨"
+    },
+    {
+      "id": "nemochonk",
+      "title": "NemoChonk 95B (Abiray Uncensored GSQ-RCO IQ3_XXS)",
+      "desc": "Mistral 5 Nano 95B-A7B · Hybrid GPU+RAM + CPU 视觉 · 256K 上下文",
+      "service_unit": "strata-nemochonk.service",
+      "target": "nemochonk",
+      "port": 8080,
+      "health_url": "http://127.0.0.1:8080/health",
+      "vram_est_mib": 22100,
+      "icon": "🧠"
     }
   ]
 }

@@ -190,7 +190,7 @@ async def set_config(changes: dict[str, Any]) -> dict[str, Any]:
         **result,
         "changed": changed,
         "restart_required": bool(changed),
-        "hint": "配置已保存，需重启 Strata 服务 (strata-qwen4) 后生效" if changed else "配置未发生变化",
+        "hint": "配置已保存，需重启当前 Strata 服务后生效" if changed else "配置未发生变化",
     }
 
 

@@ -25,7 +25,7 @@ if [ -z "$REMOTE_HOST" ]; then
   exit 1
 fi
 
-echo "[1/4] 校验本地 Python / JS 语法..."
+echo "[1/5] 校验本地 Python / JS 语法..."
 python3 -m py_compile "$ROOT_DIR"/*.py
 if command -v node >/dev/null 2>&1; then
   node --check "$ROOT_DIR/static/app.js"
@@ -39,7 +39,16 @@ if [ -n "${KNOWN_HOSTS:-}" ]; then
   SSH_OPTS+=(-o UserKnownHostsFile="$KNOWN_HOSTS" -o StrictHostKeyChecking=yes)
 fi
 
-echo "[2/4] 同步代码至 ${REMOTE_USER}@${REMOTE_HOST}:${REMOTE_DIR} ..."
+# This script updates an existing installation. Fail early with a useful message
+# instead of letting a later pip/systemctl command fail on a fresh server.
+echo "[2/5] 校验远端部署环境..."
+ssh "${SSH_OPTS[@]}" "${REMOTE_USER}@${REMOTE_HOST}" "set -e; \
+  if [ ! -d '${REMOTE_DIR}' ]; then echo '远端项目目录不存在: ${REMOTE_DIR}，请先完成全新部署' >&2; exit 1; fi; \
+  if [ ! -x '${REMOTE_DIR}/.venv/bin/python' ]; then echo '远端虚拟环境不存在: ${REMOTE_DIR}/.venv，请先创建并安装依赖' >&2; exit 1; fi; \
+  if [ ! -f '${REMOTE_DIR}/requirements.txt' ]; then echo '远端依赖文件不存在: ${REMOTE_DIR}/requirements.txt' >&2; exit 1; fi; \
+  if ! systemctl cat '${SERVICE_UNIT}' >/dev/null 2>&1; then echo 'systemd 服务不存在: ${SERVICE_UNIT}，请先安装服务单元' >&2; exit 1; fi"
+
+echo "[3/5] 同步代码至 ${REMOTE_USER}@${REMOTE_HOST}:${REMOTE_DIR} ..."
 ssh "${SSH_OPTS[@]}" "${REMOTE_USER}@${REMOTE_HOST}" "mkdir -p '${REMOTE_DIR}/static'"
 scp "${SSH_OPTS[@]}" "$ROOT_DIR"/*.py "${REMOTE_USER}@${REMOTE_HOST}:${REMOTE_DIR}/"
 scp "${SSH_OPTS[@]}" "$ROOT_DIR/presets.json" "${REMOTE_USER}@${REMOTE_HOST}:${REMOTE_DIR}/"
@@ -49,7 +58,7 @@ scp "${SSH_OPTS[@]}" \
   "$ROOT_DIR/static/app.js" \
   "${REMOTE_USER}@${REMOTE_HOST}:${REMOTE_DIR}/static/"
 
-echo "[3/4] 同步 requirements.txt 并按需更新远端 .venv ..."
+echo "[4/5] 同步 requirements.txt 并按需更新远端 .venv ..."
 LOCAL_REQ_SHA="$(shasum -a 256 "$ROOT_DIR/requirements.txt" | awk '{print $1}')"
 REMOTE_REQ_SHA="$(ssh "${SSH_OPTS[@]}" "${REMOTE_USER}@${REMOTE_HOST}" \
   "sha256sum '${REMOTE_DIR}/requirements.txt' 2>/dev/null | awk '{print \$1}' || true")"
@@ -62,7 +71,7 @@ else
   echo "requirements.txt 无变化，跳过 pip install。"
 fi
 
-echo "[4/4] 重启 ${SERVICE_UNIT} 并检查健康状态..."
+echo "[5/5] 重启 ${SERVICE_UNIT} 并检查健康状态..."
 if ssh "${SSH_OPTS[@]}" "${REMOTE_USER}@${REMOTE_HOST}" "sudo -n systemctl restart '${SERVICE_UNIT}'"; then
   echo "已免密重启 ${SERVICE_UNIT}。"
 else

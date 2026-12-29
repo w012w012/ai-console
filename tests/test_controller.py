@@ -101,6 +101,52 @@ def test_switch_mode_three_way_peers(monkeypatch):
     assert any(c[0] == "wait_http" and c[2] == "strata-nemochonk.service" for c in calls)
 
 
+def test_stop_waits_for_gpu_release_and_reports_timeout(monkeypatch):
+    import controller
+
+    monkeypatch.setattr(controller.config, "MOCK", False)
+    calls = []
+
+    async def fake_sudo(action, unit):
+        calls.append(("systemctl", action, unit))
+
+    async def fake_wait(units, timeout_s=20.0, idle_mib=1024):
+        calls.append(("wait_gpu", tuple(units)))
+        return True
+
+    monkeypatch.setattr(controller, "_run_sudo_systemctl", fake_sudo)
+    monkeypatch.setattr(controller, "_wait_gpu_released", fake_wait)
+    result = asyncio.run(controller.switch_mode("stop"))
+    assert result["ok"] is True
+    assert any(call[0] == "wait_gpu" for call in calls)
+
+    async def fake_wait_timeout(units, timeout_s=20.0, idle_mib=1024):
+        return False
+
+    monkeypatch.setattr(controller, "_wait_gpu_released", fake_wait_timeout)
+    with pytest.raises(TimeoutError, match="显存未完全释放"):
+        asyncio.run(controller.switch_mode("stop"))
+
+
+def test_switch_mode_does_not_start_target_when_gpu_is_not_released(monkeypatch):
+    import controller
+
+    monkeypatch.setattr(controller.config, "MOCK", False)
+    calls = []
+
+    async def fake_sudo(action, unit):
+        calls.append((action, unit))
+
+    async def fake_wait(_units, timeout_s=20.0, idle_mib=1024):
+        return False
+
+    monkeypatch.setattr(controller, "_run_sudo_systemctl", fake_sudo)
+    monkeypatch.setattr(controller, "_wait_gpu_released", fake_wait)
+    with pytest.raises(TimeoutError, match="未启动目标服务"):
+        asyncio.run(controller.switch_mode("glimmer"))
+    assert not any(action == "start" for action, _unit in calls)
+
+
 
 def test_sse_generator_init_tick_and_shutdown():
     import app as app_module

@@ -110,6 +110,8 @@ pytest -q
 
 详细适配指南（硬件设备指定、自定义端口与反向代理、自定义 `presets.json`、单服务适配、安全与排错）请参阅 **[完整配置与适配指南 (`docs/CONFIGURATION.md`)](docs/CONFIGURATION.md)**。
 
+`deploy/sync-to-server.sh` 是**已有安装的增量更新脚本**。它会先检查远端项目目录、虚拟环境、依赖文件和 systemd 服务单元；全新服务器请先完成上述手动部署步骤，再使用该脚本更新代码。
+
 ---
 
 ## 核心 API 速览

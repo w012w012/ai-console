@@ -157,7 +157,8 @@ async def _gpu_compute_apps() -> list[tuple[int, int]]:
 async def _wait_gpu_released(units: str | list[str] | tuple[str, ...], timeout_s: float = 20.0, idle_mib: int = 1024) -> bool:
     """Wait until ``units`` are inactive and GPU compute memory is released.
 
-    Returns True when released, False on timeout (caller proceeds anyway).
+    Returns True when released, False on timeout. Callers must handle False
+    instead of reporting that GPU memory was released unconditionally.
     """
     if config.MOCK:
         await asyncio.sleep(0.3)
@@ -244,6 +245,10 @@ async def switch_mode(target: TargetMode, service: str | None = None) -> dict[st
             if target == "stop":
                 _set_message("正在停止全部模型服务...")
                 await asyncio.gather(*(_run_sudo_systemctl("stop", u) for u in units.values()))
+                _set_message("正在等待 GPU 显存释放...")
+                released = await _wait_gpu_released(list(units.values()))
+                if not released:
+                    raise TimeoutError("全部模型服务已停止，但 GPU 显存未完全释放")
                 result = {"ok": True, "mode": "stopped", "detail": "已停止全部 GPU 模型服务，显存已释放"}
                 if config.MOCK:
                     mock_state.active_mode = "stopped"
@@ -269,7 +274,9 @@ async def switch_mode(target: TargetMode, service: str | None = None) -> dict[st
                 label, url_hint = _TARGET_DISPLAY.get(target, (target, ""))
                 _set_message(f"正在停止其他模型服务并释放显存...")
                 await asyncio.gather(*(_run_sudo_systemctl("stop", u) for u in peers))
-                await _wait_gpu_released(peers)
+                released = await _wait_gpu_released(peers)
+                if not released:
+                    raise TimeoutError("其他模型服务已停止，但 GPU 显存未完全释放，未启动目标服务")
                 _set_message(f"正在启动 {label} ({target_unit})...")
                 await _run_sudo_systemctl("start", target_unit)
                 _set_message(f"等待 {target} 服务就绪...")
